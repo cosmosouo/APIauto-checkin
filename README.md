@@ -28,6 +28,12 @@
 
 点击右上角的 "Fork" 按钮，将本仓库 fork 到你的账户。
 
+当前部署仓库为 [cosmosouo/anyrouter-check-in](https://github.com/cosmosouo/anyrouter-check-in)，使用私有仓库及仓库级 Secrets，无需创建 `production` 环境。
+
+部署后定时任务暂时关闭。先完成下方账号配置，再到 [Actions](https://github.com/cosmosouo/anyrouter-check-in/actions/workflows/checkin.yml) 手动运行一次；如只需验证部署，可勾选 `validate_only`，此模式仅安装依赖并运行现有测试，不读取账号密钥或执行签到。
+
+正式签到确认成功后，在 **Settings → Secrets and variables → Actions → Variables** 将 `CHECKIN_SCHEDULE_ENABLED` 改为 `true`，即可按原项目设置每 6 小时运行。设置为 `false` 可暂停定时运行，手动运行仍可使用。
+
 ### 2. 获取账号信息
 
 对于每个需要签到的账号，你需要获取：(可借助 [在线 Secrets 配置生成器](https://millylee.github.io/anyrouter-check-in/))
@@ -48,13 +54,11 @@
 
 按照下方图片教程操作获得。
 
-### 3. 设置 GitHub Environment Secret
+### 3. 设置 GitHub Repository Secret
 
 1. 在你 fork 的仓库中，点击 "Settings" 选项卡
-2. 在左侧菜单中找到 "Environments" -> "New environment"
-3. 新建一个名为 `production` 的环境
-4. 点击新建的 `production` 环境进入环境配置页
-5. 点击 "Add environment secret" 创建 secret：
+2. 在左侧菜单中找到 **Secrets and variables → Actions**
+3. 点击 **New repository secret** 创建 secret：
    - Name: `ANYROUTER_ACCOUNTS`
    - Value: 你的多账号配置数据
 
@@ -223,7 +227,7 @@
 
 ### 在 GitHub Actions 中配置
 
-1. 进入你的仓库 Settings -> Environments -> production
+1. 进入你的仓库 Settings -> Secrets and variables -> Actions
 2. 添加新的 secret：
    - Name: `PROVIDERS`
    - Value: 你的 provider 配置（JSON 格式）
@@ -274,7 +278,7 @@
 
 内置的 `agentrouter` 默认 `use_proxy: true`。如果你的运行环境访问该平台不稳定，可以在 GitHub Actions 中配置 mihomo 订阅代理。
 
-在仓库 Settings -> Environments -> production -> Environment secrets 中添加：
+在仓库 Settings -> Secrets and variables -> Actions -> Repository secrets 中添加：
 
 - `PROXY_SUBSCRIPTION_URL`：Clash/Mihomo 订阅链接。设置后，workflow 会运行 `scripts/setup_mihomo_proxy.sh`，启动本地代理并写入 `CHECKIN_PROXY_URL`。
 
@@ -337,7 +341,7 @@ PROVIDERS={"agentrouter":{"use_proxy":true}}
 
 配置步骤：
 
-1. 在仓库的 Settings -> Environments -> production -> Environment secrets 中添加上述环境变量
+1. 在仓库的 Settings -> Secrets and variables -> Actions -> Repository secrets 中添加上述环境变量
 2. 每个通知方式都是独立的，可以只配置你需要的推送方式
 3. 如果某个通知方式配置不正确或未配置，脚本会自动跳过该通知方式
 

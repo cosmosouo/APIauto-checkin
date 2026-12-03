@@ -4,22 +4,69 @@ on:
     - cron: '0 */6 * * *'
   workflow_dispatch:
     inputs:
+      validate_only:
+        description: 仅验证部署（运行测试，不执行签到）
+        required: false
+        default: false
+        type: boolean
       debug:
         description: 开启调试模式（截图 artifact、详细日志）
         required: false
         default: false
         type: boolean
 
+permissions:
+  contents: read
+
+concurrency:
+  group: anyrouter-checkin
+  cancel-in-progress: false
+
 jobs:
-  checkin:
+  validate:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.validate_only }}
     runs-on: ubuntu-latest
-    environment: production
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@v6
+      with:
+        persist-credentials: false
+
+    - uses: actions/setup-python@v6
+      with:
+        python-version: '3.11'
+
+    - uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b
+
+    - name: 安装依赖
+      run: uv sync --dev --frozen
+
+    - name: 验证部署
+      run: uv run pytest tests/ --no-cov -q
+
+  checkin:
+    if: >-
+      ${{ (github.event_name != 'workflow_dispatch' || !inputs.validate_only) &&
+          (github.event_name != 'schedule' || vars.CHECKIN_SCHEDULE_ENABLED != 'false') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
     env:
       PYTHONIOENCODING: utf-8
       PYTHONUNBUFFERED: 1
       DEBUG_MODE: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.debug == 'true' && 'true' || 'false' }}
     steps:
     - uses: actions/checkout@v6
+      with:
+        persist-credentials: false
+
+    - name: 检查账号配置
+      env:
+        ANYROUTER_ACCOUNTS: ${{ secrets.ANYROUTER_ACCOUNTS }}
+      run: |
+        if [ -z "$ANYROUTER_ACCOUNTS" ]; then
+          echo "::error::请先在 Settings → Secrets and variables → Actions 添加 ANYROUTER_ACCOUNTS 仓库密钥。"
+          exit 1
+        fi
 
     - uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b
       with:
