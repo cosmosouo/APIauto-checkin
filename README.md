@@ -28,9 +28,9 @@
 
 点击右上角的 "Fork" 按钮，将本仓库 fork 到你的账户。
 
-当前部署仓库为 [cosmosouo/anyrouter-check-in](https://github.com/cosmosouo/anyrouter-check-in)，使用私有仓库及仓库级 Secrets，无需创建 `production` 环境。
+当前部署仓库为 [cosmosouo/APIauto-checkin](https://github.com/cosmosouo/APIauto-checkin)，使用私有仓库及仓库级 Secrets，无需创建 `production` 环境。
 
-部署后定时任务暂时关闭。先完成下方账号配置，再到 [Actions](https://github.com/cosmosouo/anyrouter-check-in/actions/workflows/checkin.yml) 手动运行一次；如只需验证部署，可勾选 `validate_only`，此模式仅安装依赖并运行现有测试，不读取账号密钥或执行签到。
+部署后定时任务暂时关闭。先完成下方账号配置，再到 [Actions](https://github.com/cosmosouo/APIauto-checkin/actions/workflows/checkin.yml) 手动运行一次；如只需验证部署，可勾选 `validate_only`，此模式仅安装依赖并运行现有测试，不读取账号密钥或执行签到。
 
 正式签到确认成功后，在 **Settings → Secrets and variables → Actions → Variables** 将 `CHECKIN_SCHEDULE_ENABLED` 改为 `true`，即可按原项目设置每 6 小时运行。设置为 `false` 可暂停定时运行，手动运行仍可使用。
 
