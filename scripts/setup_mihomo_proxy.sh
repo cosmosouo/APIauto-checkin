@@ -92,9 +92,12 @@ echo $! > mihomo.pid
 PROXY_URL="http://127.0.0.1:${PROXY_PORT}"
 READY=false
 for attempt in $(seq 1 "${PROXY_TEST_ATTEMPTS}"); do
-	if curl -fsS --noproxy '' -x "${PROXY_URL}" --max-time "${PROXY_TEST_TIMEOUT}" "${PROXY_TEST_URL}" -o /dev/null 2>/dev/null; then
+	if HTTP_STATUS=$(curl -fsS --noproxy '' -x "${PROXY_URL}" --max-time "${PROXY_TEST_TIMEOUT}" "${PROXY_TEST_URL}" -o /dev/null --write-out '%{http_code}' 2>/dev/null); then
 		READY=true
 		break
+	fi
+	if [[ "${PROXY_DIAGNOSTICS:-false}" == "true" && "${HTTP_STATUS}" =~ ^[0-9]{3}$ ]]; then
+		echo "[DIAGNOSTIC] health_http_status=${HTTP_STATUS}"
 	fi
 	echo "[INFO] Waiting for proxy health check (${attempt}/${PROXY_TEST_ATTEMPTS})..."
 	sleep 2
