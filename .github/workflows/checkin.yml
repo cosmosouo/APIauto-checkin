@@ -23,6 +23,33 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  configuration:
+    if: >-
+      ${{ (github.event_name != 'workflow_dispatch' || !inputs.validate_only) &&
+          (github.event_name != 'schedule' || vars.CHECKIN_SCHEDULE_ENABLED != 'false') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      anyrouter: ${{ steps.accounts.outputs.anyrouter }}
+      xingchi: ${{ steps.accounts.outputs.xingchi }}
+    steps:
+    - name: 检查平台配置
+      id: accounts
+      env:
+        ANYROUTER_ACCOUNTS: ${{ secrets.ANYROUTER_ACCOUNTS }}
+        XINGCHI_ACCOUNTS: ${{ secrets.XINGCHI_ACCOUNTS }}
+      run: |
+        anyrouter=false
+        xingchi=false
+        if [ -n "$ANYROUTER_ACCOUNTS" ]; then anyrouter=true; fi
+        if [ -n "$XINGCHI_ACCOUNTS" ]; then xingchi=true; fi
+        if [ "$anyrouter" = false ] && [ "$xingchi" = false ]; then
+          echo "::error::请在仓库 Secrets 中至少配置 ANYROUTER_ACCOUNTS 或 XINGCHI_ACCOUNTS。"
+          exit 1
+        fi
+        echo "anyrouter=$anyrouter" >> "$GITHUB_OUTPUT"
+        echo "xingchi=$xingchi" >> "$GITHUB_OUTPUT"
+
   validate:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.validate_only }}
     runs-on: ubuntu-latest
@@ -45,9 +72,8 @@ jobs:
       run: uv run pytest tests/ --no-cov -q
 
   checkin:
-    if: >-
-      ${{ (github.event_name != 'workflow_dispatch' || !inputs.validate_only) &&
-          (github.event_name != 'schedule' || vars.CHECKIN_SCHEDULE_ENABLED != 'false') }}
+    needs: configuration
+    if: ${{ needs.configuration.outputs.anyrouter == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -58,15 +84,6 @@ jobs:
     - uses: actions/checkout@v6
       with:
         persist-credentials: false
-
-    - name: 检查账号配置
-      env:
-        ANYROUTER_ACCOUNTS: ${{ secrets.ANYROUTER_ACCOUNTS }}
-      run: |
-        if [ -z "$ANYROUTER_ACCOUNTS" ]; then
-          echo "::error::请先在 Settings → Secrets and variables → Actions 添加 ANYROUTER_ACCOUNTS 仓库密钥。"
-          exit 1
-        fi
 
     - uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b
       with:
@@ -189,3 +206,65 @@ jobs:
           echo "调试截图已上传为 artifact: checkin-screenshots-${{ github.run_id }}"
           ls -la checkin_screenshots/
         fi
+
+  xingchi:
+    name: 星驰专用签到
+    needs: configuration
+    if: ${{ needs.configuration.outputs.xingchi == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PYTHONIOENCODING: utf-8
+      PYTHONUNBUFFERED: 1
+    steps:
+    - uses: actions/checkout@v6
+      with:
+        persist-credentials: false
+
+    - uses: actions/setup-python@v6
+      with:
+        python-version: '3.11'
+
+    - uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b
+
+    - name: 安装依赖
+      run: uv sync --frozen
+
+    - name: 恢复星驰加密会话
+      uses: actions/cache/restore@v5
+      with:
+        path: .state/xingchi.enc
+        key: xingchi-session-v1-${{ vars.XINGCHI_STATE_GENERATION || '1' }}-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: |
+          xingchi-session-v1-${{ vars.XINGCHI_STATE_GENERATION || '1' }}-
+
+    - name: 执行星驰签到
+      id: xingchi
+      env:
+        XINGCHI_ACCOUNTS: ${{ secrets.XINGCHI_ACCOUNTS }}
+        XINGCHI_STATE_KEY: ${{ secrets.XINGCHI_STATE_KEY }}
+        DINGDING_WEBHOOK: ${{ secrets.DINGDING_WEBHOOK }}
+        EMAIL_USER: ${{ secrets.EMAIL_USER }}
+        EMAIL_PASS: ${{ secrets.EMAIL_PASS }}
+        EMAIL_TO: ${{ secrets.EMAIL_TO }}
+        EMAIL_SENDER: ${{ secrets.EMAIL_SENDER }}
+        CUSTOM_SMTP_SERVER: ${{ secrets.CUSTOM_SMTP_SERVER }}
+        PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN }}
+        SERVERPUSHKEY: ${{ secrets.SERVERPUSHKEY }}
+        FEISHU_WEBHOOK: ${{ secrets.FEISHU_WEBHOOK }}
+        WEIXIN_WEBHOOK: ${{ secrets.WEIXIN_WEBHOOK }}
+        TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        GOTIFY_URL: ${{ secrets.GOTIFY_URL }}
+        GOTIFY_TOKEN: ${{ secrets.GOTIFY_TOKEN }}
+        GOTIFY_PRIORITY: ${{ secrets.GOTIFY_PRIORITY }}
+        BARK_KEY: ${{ secrets.BARK_KEY }}
+        BARK_SERVER: ${{ secrets.BARK_SERVER }}
+      run: uv run python xingchi_checkin.py
+
+    - name: 保存星驰加密会话
+      if: ${{ always() && (steps.xingchi.outcome == 'success' || steps.xingchi.outcome == 'failure') }}
+      uses: actions/cache/save@v5
+      with:
+        path: .state/xingchi.enc
+        key: xingchi-session-v1-${{ vars.XINGCHI_STATE_GENERATION || '1' }}-${{ github.run_id }}-${{ github.run_attempt }}

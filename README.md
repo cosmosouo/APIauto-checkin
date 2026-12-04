@@ -9,6 +9,8 @@
 
 多平台多账号自动签到，理论上支持所有 NewAPI、OneAPI 平台，目前内置支持 Any Router 与 Agent Router，其它可根据文档进行摸索配置。
 
+本部署另含 **星驰专用模块**：使用网页面板登录令牌、自动续期、加密会话缓存和签到后状态回读。星驰账号使用独立的 `XINGCHI_ACCOUNTS` Secret，不能放入 `ANYROUTER_ACCOUNTS` 或 `PROVIDERS`。完整配置见 [星驰接入说明](docs/xingchi.md)。
+
 推荐搭配使用[Auo](https://github.com/millylee/auo)，支持任意 Claude Code Token 切换的工具。
 
 **维护开源不易，如果本项目帮助到了你，请帮忙点个 Star，谢谢!**
@@ -21,6 +23,7 @@
 - ✅ 单个/多账号自动签到
 - ✅ 多种机器人通知（可选）
 - ✅ 绕过 WAF 限制
+- ✅ 星驰专用签到、多账号、令牌续期与结果确认
 
 ## 使用方法
 
@@ -61,6 +64,8 @@
 3. 点击 **New repository secret** 创建 secret：
    - Name: `ANYROUTER_ACCOUNTS`
    - Value: 你的多账号配置数据
+
+仅使用星驰时，无需配置 `ANYROUTER_ACCOUNTS`；按[星驰接入说明](docs/xingchi.md)添加 `XINGCHI_ACCOUNTS` 和 `XINGCHI_STATE_KEY` 即可。工作流按已配置的平台分别运行，一项签到失败不会阻止另一项执行。
 
 ### 4. 多账号配置格式
 
