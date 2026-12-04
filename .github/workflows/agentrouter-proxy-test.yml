@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   proxy:
-    name: 仅测试 AgentRouter 代理
+    name: 仅检查 AgentRouter 配置格式
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -20,15 +20,8 @@ jobs:
       with:
         python-version: '3.11'
 
-    - name: 诊断专用订阅和目标站点连通性
+    - name: 被动检查配置（不请求订阅或目标站点）
       env:
+        AGENTROUTER_PROXY_ENABLED: ${{ vars.AGENTROUTER_PROXY_ENABLED || 'false' }}
         PROXY_SUBSCRIPTION_URL: ${{ secrets.AGENTROUTER_PROXY_SUBSCRIPTION_URL }}
-        PROXY_DIR: ${{ runner.temp }}/agentrouter-proxy
-        PROXY_PORT: 7891
-        PROXY_OUTPUT_ENV: AGENTROUTER_PROXY_URL
-        PROXY_TEST_URL: https://agentrouter.org/api/status
-        PROXY_TEST_ATTEMPTS: 12
-        PROXY_TEST_TIMEOUT: 8
-        MIHOMO_VERSION: v1.19.27
-        PROXY_REQUIRED: true
-      run: python -m scripts.diagnose_agentrouter_proxy
+      run: python -m scripts.diagnose_agentrouter_proxy --explain-only

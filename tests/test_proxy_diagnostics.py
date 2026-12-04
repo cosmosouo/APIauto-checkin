@@ -1,4 +1,9 @@
 import json
+import socket
+import subprocess
+import urllib.request
+
+import pytest
 
 from scripts import diagnose_agentrouter_proxy as diagnostics
 from scripts.diagnose_agentrouter_proxy import (
@@ -80,8 +85,9 @@ def test_base64_node_list_is_identified():
 def test_html_subscription_has_actionable_warning():
 	message = explain_subscription({'http_url': True, 'http_status': 200, 'content': {'html': True}})
 	assert 'HTML' in message
-	assert 'AGENTROUTER_PROXY_SUBSCRIPTION_URL' in message
-	assert '下载链接' in message
+	assert '安全拦截' in message
+	assert '不能仅凭此认定链接错误' in message
+	assert '停止自动拉取' in message
 
 
 def test_subscription_access_errors_are_distinguished():
@@ -90,16 +96,52 @@ def test_subscription_access_errors_are_distinguished():
 	assert '客户端导入链接' in explain_subscription({'install_link': True, 'http_url': False})
 
 
-def test_explanation_does_not_start_proxy_or_print_subscription(monkeypatch, capsys):
+@pytest.fixture
+def no_active_operations(monkeypatch):
+	def reject_operation(*arguments, **options):
+		pytest.fail('Passive diagnostics must not access the network or start processes')
+
+	monkeypatch.setattr(socket, 'create_connection', reject_operation)
+	monkeypatch.setattr(socket, 'getaddrinfo', reject_operation)
+	monkeypatch.setattr(urllib.request.OpenerDirector, 'open', reject_operation)
+	monkeypatch.setattr(subprocess, 'run', reject_operation)
+
+
+@pytest.mark.parametrize('arguments', [[], ['--explain-only']])
+@pytest.mark.parametrize('enabled', [None, 'false', 'true'])
+def test_diagnostics_never_fetch_or_start_proxy(monkeypatch, capsys, no_active_operations, arguments, enabled):
 	monkeypatch.setenv('PROXY_SUBSCRIPTION_URL', 'https://private.example/sub?token=PRIVATE_TOKEN')
-	monkeypatch.setattr(
-		diagnostics,
-		'inspect_subscription',
-		lambda value: {'http_url': True, 'http_status': 200, 'content': {'html': True}},
-	)
-	assert diagnostics.main(['--explain-only']) == 0
+	monkeypatch.delenv('PROXY_DIR', raising=False)
+	monkeypatch.delenv('AGENTROUTER_PROXY_ENABLED', raising=False)
+	if enabled is not None:
+		monkeypatch.setenv('AGENTROUTER_PROXY_ENABLED', enabled)
+	assert diagnostics.main(arguments) == 0
 	output = capsys.readouterr().out
+	assert '"network_requests": false' in output
 	assert '::warning::' in output
-	assert 'HTML' in output
 	assert 'PRIVATE_TOKEN' not in output
 	assert 'private.example' not in output
+
+
+def test_explanation_uses_existing_files_only(monkeypatch, capsys, tmp_path, no_active_operations):
+	monkeypatch.setenv('PROXY_SUBSCRIPTION_URL', 'https://private.example/sub?token=PRIVATE_TOKEN')
+	monkeypatch.setenv('PROXY_DIR', str(tmp_path))
+	monkeypatch.setenv('RUNNER_TEMP', str(tmp_path))
+	(tmp_path / 'subscription.yaml').write_text('<!DOCTYPE html><html>PRIVATE_TOKEN</html>')
+	(tmp_path / 'mihomo.log').write_text('Initial proxy provider subscription error: PRIVATE_TOKEN')
+	(tmp_path / 'agentrouter-proxy-setup.log').write_text('health_http_status=403')
+	assert diagnostics.main(['--explain-only']) == 0
+	output = capsys.readouterr().out
+	assert 'HTML' in output
+	assert '安全拦截' in output
+	assert '"subscription_error": true' in output
+	assert '"health_http_statuses": ["403"]' in output
+	assert '"network_requests": false' in output
+	assert 'PRIVATE_TOKEN' not in output
+	assert 'private.example' not in output
+
+
+def test_missing_subscription_does_not_access_network(monkeypatch, capsys, no_active_operations):
+	monkeypatch.delenv('PROXY_SUBSCRIPTION_URL', raising=False)
+	assert diagnostics.main([]) == 2
+	assert '"network_requests": false' in capsys.readouterr().out

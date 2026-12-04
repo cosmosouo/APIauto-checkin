@@ -291,7 +291,11 @@ AgentRouter 的浏览器登录、WAF cookies 和签到请求统一使用专用�
 AGENTROUTER_PROXY_URL=http://127.0.0.1:7890
 ```
 
-保存 Secret 后，打开 Actions -> AnyRouter 自动签到 -> Run workflow，保持“仅验证部署”未勾选。查看 `checkin` 中的“配置 AgentRouter 独立代理”和“执行签到”。完整步骤及常见错误见 [AgentRouter 独立代理说明](docs/agentrouter-proxy.md)。
+云端 AgentRouter 代理默认暂停。只有确认代理服务允许 GitHub 云端自动使用后，才在 Settings -> Secrets and variables -> Actions -> Variables 中将 `AGENTROUTER_PROXY_ENABLED` 设为 `true`。值为 `false` 或未设置时，不拉取专用订阅、不使用专用代理、不登录 AgentRouter，其他平台和通知继续运行。仅更新 Secret 不会恢复拉取。
+
+如果机场提示“订阅安全风险拦截”或已重置订阅，请保持暂停，按服务商要求使用推荐客户端并重新导入最新订阅。旧链接已失效；网页 HTML 可能是安全拦截页，不能据此认定复制了错误链接。不要通过伪装客户端标识绕过限制。
+
+确认允许且完成配置后，打开 Actions -> AnyRouter 自动签到 -> Run workflow，保持“仅验证部署”未勾选。查看 `checkin` 中的“配置 AgentRouter 独立代理”和“执行签到”。完整步骤及常见错误见 [AgentRouter 独立代理说明](docs/agentrouter-proxy.md)。
 
 ### 其他平台的可选代理
 

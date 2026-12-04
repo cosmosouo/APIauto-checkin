@@ -8,6 +8,11 @@
 
 set -euo pipefail
 
+if [[ "${PROXY_OUTPUT_ENV:-CHECKIN_PROXY_URL}" == "AGENTROUTER_PROXY_URL" && "${AGENTROUTER_PROXY_ENABLED:-false}" != "true" ]]; then
+	echo "[INFO] AgentRouter proxy is paused; no subscription or network requests will be made"
+	exit 0
+fi
+
 if [[ -z "${PROXY_SUBSCRIPTION_URL:-}" ]]; then
 	echo "[INFO] PROXY_SUBSCRIPTION_URL not set, skip proxy setup"
 	exit 0

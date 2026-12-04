@@ -4,6 +4,10 @@ AgentRouter 使用单独的代理，浏览器登录、WAF cookies 和后续 `/ap
 
 ## GitHub 云端配置
 
+云端专用代理默认暂停；只有仓库 Actions Variable `AGENTROUTER_PROXY_ENABLED` 明确设为 `true` 才会启用。设置为 `false` 或不设置时，不拉取专用订阅、不使用专用代理、不登录 AgentRouter，也不回退直连。其他平台和 Telegram 通知继续运行。仅更新 Secret 不会自动恢复。
+
+如果服务商出现“订阅安全风险拦截”并重置订阅，请保持暂停，按照服务商要求使用推荐客户端、重新导入最新订阅；旧订阅已失效。先向服务商确认是否允许 Mihomo 在 GitHub 云端自动拉取，未获允许时不要恢复，也不要通过更换请求标识伪装成推荐客户端。可以改用服务商明确允许、且云端可访问的 HTTP(S) 代理。
+
 1. 打开仓库 **Settings → Secrets and variables → Actions → New repository secret**。
 2. 按你已有的代理类型，添加下列一项。不要把代理密码或订阅链接贴到 Issues 或公开日志。
 
@@ -16,8 +20,8 @@ AgentRouter 使用单独的代理，浏览器登录、WAF cookies 和后续 `/ap
 
 `ANYROUTER_ACCOUNTS` 中的 AgentRouter 账号继续使用 `"provider": "agentrouter"`。无需额外填写 `PROVIDERS`；旧配置中的 `"use_proxy": false` 会自动覆盖为专用代理模式。不会读取共享的 `CHECKIN_PROXY_URL` 作为后备。
 
-3. 打开 **Actions → AnyRouter 自动签到 → Run workflow**，保持“仅验证部署”未勾选。
-4. 进入本次运行，打开 **checkin → 配置 AgentRouter 独立代理**，再查看 **执行签到** 中 AgentRouter 的账号结果。
+3. 确认服务商允许相应使用方式后，在 **Settings → Secrets and variables → Actions → Variables** 设置 `AGENTROUTER_PROXY_ENABLED=true`。未确认时保持 `false`。
+4. 打开 **Actions → AnyRouter 自动签到 → Run workflow**，保持“仅验证部署”未勾选；进入本次运行，打开 **checkin → 配置 AgentRouter 独立代理**，再查看 **执行签到** 中 AgentRouter 的账号结果。
 
 订阅模式会创建独立的 Mihomo 实例，监听云端运行器的 `127.0.0.1:7891`，先通过代理检查 `https://agentrouter.org/api/status`，检查通过后才写入专用代理地址。任务结束时停止该实例。直接代理地址模式在实际登录和接口请求时检验连接。
 
@@ -33,8 +37,8 @@ AGENTROUTER_PROXY_URL=http://127.0.0.1:7890
 
 ## 常见提示
 
-- “专用订阅返回网页 HTML”：地址虽返回 HTTP 200，但内容是网页，不是代理节点配置。请从代理服务后台的“复制订阅/导出订阅”中选择 Clash/Mihomo 的下载链接，更新 `AGENTROUTER_PROXY_SUBSCRIPTION_URL`；不要复制管理后台或订阅管理页面的网址。若已确认是正确订阅链接，需检查订阅服务是否向云端返回了登录页或验证页。
-- 可单独运行 Actions → **AgentRouter 独立代理诊断**。该任务只检查专用订阅和目标站点连通性，不执行账号签到；输出仅包含下载状态和格式标志，不包含订阅内容、节点名称或密钥。
+- “已有订阅文件是网页 HTML”：已有文件可能是服务商安全拦截、登录或验证页，不能仅凭 HTTP 200 和 HTML 认定链接错误。先停止自动拉取并联系服务商；若订阅已重置，旧链接已失效。
+- **AgentRouter 独立代理诊断** 已改为被动检查，只解析配置格式与已有本地日志，不请求订阅或目标站点、不启动代理、不执行签到。`--explain-only` 及默认模式均如此；输出不包含订阅内容、节点名称或密钥。发生安全拦截后，可将该工作流保持禁用，不应通过反复运行来测试旧订阅。
 - `AGENTROUTER_PROXY_URL is required`：未提供专用代理，或订阅启动/连通性检查失败。检查两个专用 Secret 是否至少填写一项。
 - `must be a valid HTTP(S) proxy URL`：代理地址格式错误，或把订阅链接当作代理地址填写。
 - “启动或目标站点连通性检查失败”：订阅可能失效、返回的内容不是 Clash/Mihomo YAML，或节点无法访问 AgentRouter。先在自己的代理客户端验证订阅和目标站点。

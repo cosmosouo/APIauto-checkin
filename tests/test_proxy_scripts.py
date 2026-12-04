@@ -39,7 +39,7 @@ def proxy_environment(tmp_path):
 	environment = {
 		key: value
 		for key, value in os.environ.items()
-		if not key.startswith('PROXY_') and key not in {'GITHUB_ENV', 'RUNNER_TEMP'}
+		if not key.startswith('PROXY_') and key not in {'GITHUB_ENV', 'RUNNER_TEMP', 'AGENTROUTER_PROXY_ENABLED'}
 	}
 	environment.update(
 		PATH=str(bin_dir) + os.pathsep + environment['PATH'],
@@ -66,6 +66,7 @@ def test_setup_exports_only_selected_proxy(proxy_environment, dedicated):
 	environment = proxy_environment
 	if dedicated:
 		environment.update(
+			AGENTROUTER_PROXY_ENABLED='true',
 			PROXY_DIR=str(Path(environment['RUNNER_TEMP']) / 'agentrouter-proxy'),
 			PROXY_PORT='7891',
 			PROXY_OUTPUT_ENV='AGENTROUTER_PROXY_URL',
@@ -104,6 +105,25 @@ def test_failed_health_check_never_exports_proxy(proxy_environment):
 	)
 	assert result.returncode == 1
 	assert not Path(proxy_environment['GITHUB_ENV']).exists()
+
+
+@pytest.mark.parametrize('enabled', [None, '', 'false', 'TRUE', 'true '])
+def test_paused_agentrouter_does_not_download_or_start_proxy(proxy_environment, enabled):
+	proxy_environment['PROXY_OUTPUT_ENV'] = 'AGENTROUTER_PROXY_URL'
+	if enabled is not None:
+		proxy_environment['AGENTROUTER_PROXY_ENABLED'] = enabled
+	result = subprocess.run(
+		['bash', str(SCRIPTS / 'setup_mihomo_proxy.sh')],
+		env=proxy_environment,
+		capture_output=True,
+		text=True,
+		timeout=15,
+	)
+	assert result.returncode == 0
+	assert 'paused' in result.stdout
+	assert not Path(proxy_environment['TEST_CURL_LOG']).exists()
+	assert not Path(proxy_environment['GITHUB_ENV']).exists()
+	assert not (Path(proxy_environment['RUNNER_TEMP']) / 'checkin-proxy').exists()
 	assert proxy_environment['PROXY_SUBSCRIPTION_URL'] not in result.stdout + result.stderr
 
 
