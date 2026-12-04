@@ -33,6 +33,8 @@ AGENTROUTER_PROXY_URL=http://127.0.0.1:7890
 
 ## 常见提示
 
+- “专用订阅返回网页 HTML”：地址虽返回 HTTP 200，但内容是网页，不是代理节点配置。请从代理服务后台的“复制订阅/导出订阅”中选择 Clash/Mihomo 的下载链接，更新 `AGENTROUTER_PROXY_SUBSCRIPTION_URL`；不要复制管理后台或订阅管理页面的网址。若已确认是正确订阅链接，需检查订阅服务是否向云端返回了登录页或验证页。
+- 可单独运行 Actions → **AgentRouter 独立代理诊断**。该任务只检查专用订阅和目标站点连通性，不执行账号签到；输出仅包含下载状态和格式标志，不包含订阅内容、节点名称或密钥。
 - `AGENTROUTER_PROXY_URL is required`：未提供专用代理，或订阅启动/连通性检查失败。检查两个专用 Secret 是否至少填写一项。
 - `must be a valid HTTP(S) proxy URL`：代理地址格式错误，或把订阅链接当作代理地址填写。
 - “启动或目标站点连通性检查失败”：订阅可能失效、返回的内容不是 Clash/Mihomo YAML，或节点无法访问 AgentRouter。先在自己的代理客户端验证订阅和目标站点。

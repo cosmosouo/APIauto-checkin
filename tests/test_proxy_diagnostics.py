@@ -1,6 +1,12 @@
 import json
 
-from scripts.diagnose_agentrouter_proxy import classify, subscription_content_metadata, subscription_metadata
+from scripts import diagnose_agentrouter_proxy as diagnostics
+from scripts.diagnose_agentrouter_proxy import (
+	classify,
+	explain_subscription,
+	subscription_content_metadata,
+	subscription_metadata,
+)
 
 
 def test_diagnostics_recognize_download_failure():
@@ -69,3 +75,31 @@ def test_base64_node_list_is_identified():
 	metadata = subscription_content_metadata(b'dm1lc3M6Ly9QUklWQVRFX05PREU=')
 	assert metadata['base64_node_list'] is True
 	assert metadata['has_proxies_field'] is False
+
+
+def test_html_subscription_has_actionable_warning():
+	message = explain_subscription({'http_url': True, 'http_status': 200, 'content': {'html': True}})
+	assert 'HTML' in message
+	assert 'AGENTROUTER_PROXY_SUBSCRIPTION_URL' in message
+	assert '下载链接' in message
+
+
+def test_subscription_access_errors_are_distinguished():
+	assert '被拒绝（HTTP 403）' in explain_subscription({'http_url': True, 'http_status': 403})
+	assert '下载失败（HTTP 404）' in explain_subscription({'http_url': True, 'http_status': 404})
+	assert '客户端导入链接' in explain_subscription({'install_link': True, 'http_url': False})
+
+
+def test_explanation_does_not_start_proxy_or_print_subscription(monkeypatch, capsys):
+	monkeypatch.setenv('PROXY_SUBSCRIPTION_URL', 'https://private.example/sub?token=PRIVATE_TOKEN')
+	monkeypatch.setattr(
+		diagnostics,
+		'inspect_subscription',
+		lambda value: {'http_url': True, 'http_status': 200, 'content': {'html': True}},
+	)
+	assert diagnostics.main(['--explain-only']) == 0
+	output = capsys.readouterr().out
+	assert '::warning::' in output
+	assert 'HTML' in output
+	assert 'PRIVATE_TOKEN' not in output
+	assert 'private.example' not in output

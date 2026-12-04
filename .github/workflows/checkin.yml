@@ -174,7 +174,9 @@ jobs:
           if bash scripts/setup_mihomo_proxy.sh > "${RUNNER_TEMP}/agentrouter-proxy-setup.log" 2>&1; then
             echo "[SUCCESS] AgentRouter 独立代理已通过目标站点连通性检查。"
           else
-            echo "::warning::AgentRouter 独立代理启动或目标站点连通性检查失败，其他平台继续执行。请检查专用订阅和节点。"
+            if ! python -m scripts.diagnose_agentrouter_proxy --explain-only; then
+              echo "::warning::AgentRouter 独立代理配置失败，其他平台继续执行。可运行 AgentRouter 独立代理诊断 查看原因。"
+            fi
           fi
         else
           echo "::warning::未配置 AgentRouter 专用代理；如有 AgentRouter 账号，该账号将提示失败。请添加 AGENTROUTER_PROXY_SUBSCRIPTION_URL 或 AGENTROUTER_PROXY_URL。"

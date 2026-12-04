@@ -1,3 +1,4 @@
+import argparse
 import base64
 import ipaddress
 import json
@@ -63,6 +64,26 @@ def inspect_subscription(value: str) -> dict:
 	return metadata
 
 
+def explain_subscription(metadata: dict) -> str:
+	if metadata.get('install_link'):
+		return 'AgentRouter 填入的是客户端导入链接，请改为 HTTP(S) 的 Clash/Mihomo 订阅下载链接。'
+	if not metadata.get('http_url'):
+		return 'AgentRouter 专用订阅地址格式错误，请填写完整的 HTTP(S) 订阅下载链接。'
+	if metadata.get('local_address'):
+		return 'AgentRouter 专用订阅指向本地或内网地址，GitHub 云端无法访问你的电脑，请更换为云端可访问的订阅链接。'
+	content = metadata.get('content') or {}
+	if content.get('html'):
+		return 'AgentRouter 专用订阅返回网页 HTML，而非代理节点配置。请将 AGENTROUTER_PROXY_SUBSCRIPTION_URL 改为真正的 Clash/Mihomo 订阅下载链接。'
+	status = metadata.get('http_status')
+	if status in {401, 403}:
+		return f'AgentRouter 专用订阅下载被拒绝（HTTP {status}），请检查订阅权限、有效期和云端访问限制。'
+	if isinstance(status, int) and status >= 400:
+		return f'AgentRouter 专用订阅下载失败（HTTP {status}），请检查订阅链接是否有效。'
+	if metadata.get('fetch_error_type'):
+		return 'AgentRouter 专用订阅无法从云端下载，请检查订阅服务的网络连接和证书。'
+	return 'AgentRouter 代理未通过目标站点连通性检查，请检查订阅节点和目标站点状态。'
+
+
 def classify(setup_log: str, engine_log: str) -> dict:
 	combined = (setup_log + '\n' + engine_log).lower()
 	return {
@@ -112,10 +133,18 @@ def classify(setup_log: str, engine_log: str) -> dict:
 	}
 
 
-def main() -> int:
+def main(argv=None) -> int:
+	parser = argparse.ArgumentParser(description='安全诊断 AgentRouter 专用代理，不输出订阅内容。')
+	parser.add_argument('--explain-only', action='store_true', help='仅解释订阅配置问题，不启动代理。')
+	arguments = parser.parse_args(argv)
 	if not os.getenv('PROXY_SUBSCRIPTION_URL', '').strip():
 		print('PROXY_DIAGNOSTIC=' + json.dumps({'subscription_configured': False}))
 		return 2
+	if arguments.explain_only:
+		metadata = inspect_subscription(os.environ['PROXY_SUBSCRIPTION_URL'])
+		print('PROXY_SUBSCRIPTION_DIAGNOSTIC=' + json.dumps(metadata, sort_keys=True))
+		print('::warning::' + explain_subscription(metadata) + '其他平台继续执行。')
+		return 0
 	root = Path(__file__).resolve().parent.parent
 	directory = Path(os.environ['PROXY_DIR'])
 	environment = dict(os.environ, PROXY_DIAGNOSTICS='true')
@@ -132,6 +161,8 @@ def main() -> int:
 		engine_log = engine_path.read_text(encoding='utf-8', errors='replace') if engine_path.exists() else ''
 		result = classify(setup_log, engine_log)
 		result['subscription_metadata'] = inspect_subscription(os.environ['PROXY_SUBSCRIPTION_URL'])
+		if process.returncode:
+			print('::warning::' + explain_subscription(result['subscription_metadata']))
 		result['setup_returncode'] = process.returncode
 		provider_path = directory / 'subscription.yaml'
 		result['subscription_file_present'] = provider_path.is_file()
