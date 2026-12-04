@@ -1,14 +1,29 @@
 name: Telegram 通知测试
+run-name: Telegram · ${{ inputs.mode }}
 
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: 选择操作
+        required: true
+        default: send_test
+        type: choice
+        options:
+          - send_test
+          - get_chat_id
+      verification_text:
+        description: 获取聊天 ID 时，匹配你刚发送给机器人的文字（可选）
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
 
 jobs:
   telegram:
-    name: 发送 Telegram 测试消息
+    name: Telegram 通知配置
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -26,7 +41,15 @@ jobs:
       run: uv sync --frozen
 
     - name: 测试 Telegram 推送
+      if: ${{ inputs.mode == 'send_test' }}
       env:
         TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
         TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       run: uv run python -m scripts.test_telegram
+
+    - name: 获取 Telegram Chat ID
+      if: ${{ inputs.mode == 'get_chat_id' }}
+      env:
+        TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        TELEGRAM_CHAT_ID_MATCH: ${{ inputs.verification_text }}
+      run: uv run python -m scripts.get_telegram_chat_id

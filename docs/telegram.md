@@ -17,6 +17,15 @@ Token 只保存到 Secrets，不要写入仓库文件、Issues 或工作流输�
 
 ## 获取 Chat ID
 
+已将 Token 保存到仓库 Secrets 时，可以在云端获取，无需再次输入 Token：
+
+1. 给自己的机器人发送一段容易区分的文字。
+2. 打开 Actions → **Telegram 通知测试** → Run workflow，操作选择 `get_chat_id`，将刚才的文字填入 `verification_text`。
+3. 运行完成后，在任务摘要中查看匹配消息对应的 Chat ID，将它保存为 `TELEGRAM_CHAT_ID` Secret。
+4. 操作选择 `send_test` 再运行一次，确认收到通知。
+
+查询只显示聊天编号和类型，不显示消息正文、姓名或 Token。已有 webhook 的机器人应从原接收程序取得 Chat ID，查询任务会保留原配置。
+
 给自己的机器人发送一条新消息后，可以通过 Telegram 官方 Bot API 的 `getUpdates` 获取该会话的 `message.chat.id`。例如在自己的电脑中运行以下 Python 代码，Token 将在输入时隐藏，输出只显示聊天 ID：
 
 ```python
