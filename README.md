@@ -272,29 +272,35 @@
 - `agentrouter`：
   - `bypass_method: "waf_cookies"`（需要获取 `acw_tc`）
   - `sign_in_path: null`（查询用户信息时自动签到）
-  - `use_proxy: true`
+  - `use_proxy: true`（强制使用 `AGENTROUTER_PROXY_URL` 独立代理）
 
 **重要提示**：
 
 - `PROVIDERS` 是可选的，不配置则使用内置的 `anyrouter` 和 `agentrouter`
 - 自定义的 provider 配置会覆盖同名的默认配置
 
-## 代理配置（可选）
+## AgentRouter 独立代理配置（必需）
 
-内置的 `agentrouter` 默认 `use_proxy: true`。如果你的运行环境访问该平台不稳定，可以在 GitHub Actions 中配置 mihomo 订阅代理。
+AgentRouter 的浏览器登录、WAF cookies 和签到请求统一使用专用代理。代理未配置时，该账号会立即提示失败，其他平台继续执行。旧 `PROVIDERS` 中即使写了 `agentrouter.use_proxy: false`，也会自动启用独立代理，无需改动原来的账号配置。
 
-在仓库 Settings -> Secrets and variables -> Actions -> Repository secrets 中添加：
+在仓库 Settings -> Secrets and variables -> Actions -> Repository secrets 中**任选一种**添加：
 
-- `PROXY_SUBSCRIPTION_URL`：Clash/Mihomo 订阅链接。设置后，workflow 会运行 `scripts/setup_mihomo_proxy.sh`，启动本地代理并写入 `CHECKIN_PROXY_URL`。
+- `AGENTROUTER_PROXY_SUBSCRIPTION_URL`：Clash/Mihomo YAML 订阅链接。云端会单独启动端口 `7891` 的代理，并检查能否通过该代理访问 `https://agentrouter.org/api/status`。
+- `AGENTROUTER_PROXY_URL`：云端能够访问的 HTTP(S) 代理地址，可含用户名密码，例如 `http://username:password@proxy.example.com:7890`。两项都设置时，此项优先。
 
-本地运行时也可以直接使用已有代理：
+不要把订阅链接填进 `AGENTROUTER_PROXY_URL`，也不要把电脑的 `127.0.0.1` 地址填进 GitHub Secret；GitHub 运行器无法连接你电脑的本地代理。无需设置全局 `HTTP_PROXY` 或 `HTTPS_PROXY`。星驰与默认直连的其他平台不使用 AgentRouter 的专用代理。
+
+本地运行时，可在 `.env` 中指向已启动的代理：
 
 ```bash
-CHECKIN_PROXY_URL=http://127.0.0.1:7890
-PROVIDERS={"agentrouter":{"use_proxy":true}}
+AGENTROUTER_PROXY_URL=http://127.0.0.1:7890
 ```
 
-如果使用订阅脚本，默认会用 `https://www.google.com/generate_204` 测试代理连通性；也可以通过 `PROXY_TEST_URL` 覆盖。
+保存 Secret 后，打开 Actions -> AnyRouter 自动签到 -> Run workflow，保持“仅验证部署”未勾选。查看 `checkin` 中的“配置 AgentRouter 独立代理”和“执行签到”。完整步骤及常见错误见 [AgentRouter 独立代理说明](docs/agentrouter-proxy.md)。
+
+### 其他平台的可选代理
+
+`PROXY_SUBSCRIPTION_URL` / `CHECKIN_PROXY_URL` 仍供其他显式配置 `use_proxy: true` 的平台使用，默认端口为 `7890`；它们不会替代 AgentRouter 的独立代理。
 
 ## 开启通知
 

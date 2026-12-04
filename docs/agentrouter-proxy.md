@@ -1,0 +1,42 @@
+# AgentRouter 独立代理
+
+AgentRouter 使用单独的代理，浏览器登录、WAF cookies 和后续 `/api/user/self` 请求都沿用这一路由。其他默认直连的平台不受影响，星驰仍在独立任务中运行。
+
+## GitHub 云端配置
+
+1. 打开仓库 **Settings → Secrets and variables → Actions → New repository secret**。
+2. 按你已有的代理类型，添加下列一项。不要把代理密码或订阅链接贴到 Issues 或公开日志。
+
+| Secret 名称 | 填写内容 |
+| --- | --- |
+| `AGENTROUTER_PROXY_SUBSCRIPTION_URL` | Clash/Mihomo YAML 订阅链接，需要包含可访问 AgentRouter 的节点。普通 Base64 节点列表、`ss://`、`vmess://` 等单节点链接不能直接使用。 |
+| `AGENTROUTER_PROXY_URL` | GitHub 运行器可访问的 HTTP(S) 代理，例如 `http://proxy.example.com:7890` 或 `http://username:password@proxy.example.com:7890`。用户名密码中的 `@`、`:` 等特殊字符需做 URL 编码。 |
+
+两项都存在时，优先使用 `AGENTROUTER_PROXY_URL`，不会再启动订阅代理。此入口不支持 SOCKS 代理；如手头只有 SOCKS 节点，请通过 Clash/Mihomo 订阅方式接入。
+
+`ANYROUTER_ACCOUNTS` 中的 AgentRouter 账号继续使用 `"provider": "agentrouter"`。无需额外填写 `PROVIDERS`；旧配置中的 `"use_proxy": false` 会自动覆盖为专用代理模式。不会读取共享的 `CHECKIN_PROXY_URL` 作为后备。
+
+3. 打开 **Actions → AnyRouter 自动签到 → Run workflow**，保持“仅验证部署”未勾选。
+4. 进入本次运行，打开 **checkin → 配置 AgentRouter 独立代理**，再查看 **执行签到** 中 AgentRouter 的账号结果。
+
+订阅模式会创建独立的 Mihomo 实例，监听云端运行器的 `127.0.0.1:7891`，先通过代理检查 `https://agentrouter.org/api/status`，检查通过后才写入专用代理地址。任务结束时停止该实例。直接代理地址模式在实际登录和接口请求时检验连接。
+
+## 本地运行
+
+在项目 `.env` 中设置已运行的 HTTP 代理：
+
+```dotenv
+AGENTROUTER_PROXY_URL=http://127.0.0.1:7890
+```
+
+本地 Python 程序不会自动启动订阅代理。云端 Secret 中不能填写你电脑的 `127.0.0.1`；该地址在云端指向 GitHub 运行器本身。订阅方式启动的云端本地代理不受此限制。
+
+## 常见提示
+
+- `AGENTROUTER_PROXY_URL is required`：未提供专用代理，或订阅启动/连通性检查失败。检查两个专用 Secret 是否至少填写一项。
+- `must be a valid HTTP(S) proxy URL`：代理地址格式错误，或把订阅链接当作代理地址填写。
+- “启动或目标站点连通性检查失败”：订阅可能失效、返回的内容不是 Clash/Mihomo YAML，或节点无法访问 AgentRouter。先在自己的代理客户端验证订阅和目标站点。
+- 已启用代理但登录仍超时：确认该出口能打开 AgentRouter 的登录页；站点风控或节点线路问题仍可能导致失败。
+- 工作流显示绿色：仍需查看 AgentRouter 的账号日志。现有多账号任务在至少一个账号成功时可能返回成功，绿色不代表每个站点都成功。
+
+专用代理缺失时只将 AgentRouter 账号标记为失败，不会回退直连，也不会阻止后续账号签到。自动定时运行仍由仓库原有的 `CHECKIN_SCHEDULE_ENABLED` 变量控制，新增代理配置不会改变此开关。

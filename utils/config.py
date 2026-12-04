@@ -23,8 +23,15 @@ class ProviderConfig:
 	waf_cookie_names: List[str] | None = None
 	use_proxy: bool = False
 	persist_profile: bool = False
+	proxy_env: str = 'CHECKIN_PROXY_URL'
+	require_proxy: bool = False
 
 	def __post_init__(self):
+		if self.name == 'agentrouter':
+			self.use_proxy = True
+			self.proxy_env = 'AGENTROUTER_PROXY_URL'
+			self.require_proxy = True
+
 		required_waf_cookies = set()
 		if self.waf_cookie_names and isinstance(self.waf_cookie_names, List):
 			for item in self.waf_cookie_names:
@@ -61,6 +68,8 @@ class ProviderConfig:
 			waf_cookie_names=data.get('waf_cookie_names', defaults.waf_cookie_names if defaults else None),
 			use_proxy=data.get('use_proxy', default_use_proxy),
 			persist_profile=data.get('persist_profile', default_persist_profile),
+			proxy_env=defaults.proxy_env if defaults else 'CHECKIN_PROXY_URL',
+			require_proxy=defaults.require_proxy if defaults else False,
 		)
 
 	def needs_waf_cookies(self) -> bool:

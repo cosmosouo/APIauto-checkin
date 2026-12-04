@@ -13,18 +13,27 @@ if [[ -z "${PROXY_SUBSCRIPTION_URL:-}" ]]; then
 	exit 0
 fi
 
-PROXY_DIR="${RUNNER_TEMP:-/tmp}/checkin-proxy"
+PROXY_DIR="${PROXY_DIR:-${RUNNER_TEMP:-/tmp}/checkin-proxy}"
 PROXY_PORT="${PROXY_PORT:-7890}"
 PROXY_TEST_URL="${PROXY_TEST_URL:-https://www.google.com/generate_204}"
-MIHOMO_VERSION="${MIHOMO_VERSION:-v1.19.0}"
+MIHOMO_VERSION="${MIHOMO_VERSION:-v1.19.27}"
 PROXY_REQUIRED="${PROXY_REQUIRED:-false}"
+PROXY_OUTPUT_ENV="${PROXY_OUTPUT_ENV:-CHECKIN_PROXY_URL}"
+PROXY_TEST_ATTEMPTS="${PROXY_TEST_ATTEMPTS:-45}"
+PROXY_TEST_TIMEOUT="${PROXY_TEST_TIMEOUT:-20}"
 
+if [[ ! "${PROXY_OUTPUT_ENV}" =~ ^[A-Z_][A-Z0-9_]*$ ]]; then
+	echo "[FAILED] Invalid proxy output variable name"
+	exit 1
+fi
+
+umask 077
 mkdir -p "${PROXY_DIR}"
 cd "${PROXY_DIR}"
 
 echo "[INFO] Downloading mihomo ${MIHOMO_VERSION}..."
 ARCHIVE="mihomo-linux-amd64-${MIHOMO_VERSION}.gz"
-if ! curl --retry 3 --retry-delay 5 --retry-all-errors -fsSL -o "${ARCHIVE}" \
+if ! curl --retry 3 --retry-delay 5 --retry-all-errors --connect-timeout 15 --max-time 120 -fsSL -o "${ARCHIVE}" \
 	"https://github.com/MetaCubeX/mihomo/releases/download/${MIHOMO_VERSION}/${ARCHIVE}"; then
 	echo "[WARN] Failed to download mihomo ${MIHOMO_VERSION}, skip proxy setup"
 	if [[ "${PROXY_REQUIRED}" == "true" ]]; then
@@ -35,6 +44,8 @@ fi
 gunzip -f "${ARCHIVE}"
 chmod +x "mihomo-linux-amd64-${MIHOMO_VERSION}"
 MIHOMO_BIN="${PROXY_DIR}/mihomo-linux-amd64-${MIHOMO_VERSION}"
+SUBSCRIPTION_YAML=$(python3 -c 'import json, os; print(json.dumps(os.environ["PROXY_SUBSCRIPTION_URL"]))')
+TEST_URL_YAML=$(PROXY_TEST_URL="${PROXY_TEST_URL}" python3 -c 'import json, os; print(json.dumps(os.environ["PROXY_TEST_URL"]))')
 
 cat > config.yaml <<EOF
 mixed-port: ${PROXY_PORT}
@@ -47,18 +58,23 @@ unified-delay: true
 proxy-providers:
   subscription:
     type: http
-    url: "${PROXY_SUBSCRIPTION_URL}"
+    url: ${SUBSCRIPTION_YAML}
     interval: 3600
     path: ./subscription.yaml
     health-check:
       enable: true
       interval: 300
-      url: https://www.gstatic.com/generate_204
+      url: ${TEST_URL_YAML}
+      timeout: 8000
+      expected-status: 200-399
 
 proxy-groups:
   - name: CHECKIN
     type: url-test
-    url: "${PROXY_TEST_URL}"
+    url: ${TEST_URL_YAML}
+    timeout: 8000
+    expected-status: 200-399
+    empty-fallback: REJECT
     interval: 300
     tolerance: 150
     lazy: false
@@ -75,18 +91,17 @@ echo $! > mihomo.pid
 
 PROXY_URL="http://127.0.0.1:${PROXY_PORT}"
 READY=false
-for attempt in $(seq 1 45); do
-	if curl -fsS -x "${PROXY_URL}" --max-time 20 "${PROXY_TEST_URL}" -o /dev/null 2>/dev/null; then
+for attempt in $(seq 1 "${PROXY_TEST_ATTEMPTS}"); do
+	if curl -fsS --noproxy '' -x "${PROXY_URL}" --max-time "${PROXY_TEST_TIMEOUT}" "${PROXY_TEST_URL}" -o /dev/null 2>/dev/null; then
 		READY=true
 		break
 	fi
-	echo "[INFO] Waiting for proxy health check (${attempt}/45)..."
+	echo "[INFO] Waiting for proxy health check (${attempt}/${PROXY_TEST_ATTEMPTS})..."
 	sleep 2
 done
 
 if [[ "${READY}" != "true" ]]; then
 	echo "[FAILED] Proxy health check failed for ${PROXY_TEST_URL}"
-	tail -n 30 mihomo.log || true
 	if [[ -f mihomo.pid ]]; then
 		kill "$(cat mihomo.pid)" 2>/dev/null || true
 	fi
@@ -97,7 +112,7 @@ if [[ "${READY}" != "true" ]]; then
 fi
 
 echo "[SUCCESS] Proxy is ready: ${PROXY_URL}"
-echo "[INFO] Proxy is scoped to CHECKIN_PROXY_URL (browser/python only, not global HTTP_PROXY)"
+echo "[INFO] Proxy is scoped to ${PROXY_OUTPUT_ENV} (browser/python only)"
 if [[ -n "${GITHUB_ENV:-}" ]]; then
-	echo "CHECKIN_PROXY_URL=${PROXY_URL}" >> "${GITHUB_ENV}"
+	echo "${PROXY_OUTPUT_ENV}=${PROXY_URL}" >> "${GITHUB_ENV}"
 fi

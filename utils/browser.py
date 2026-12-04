@@ -200,7 +200,13 @@ class _EphemeralBrowserContext:
 			await self._browser.close()
 
 
-async def launch_login_context(settings: BrowserLoginSettings, *, use_proxy: bool = False) -> BrowserContext:
+async def launch_login_context(
+	settings: BrowserLoginSettings,
+	*,
+	use_proxy: bool = False,
+	proxy_env: str = 'CHECKIN_PROXY_URL',
+	require_proxy: bool = False,
+) -> BrowserContext:
 	_ensure_binary_path(settings)
 
 	launch_kwargs: dict = {
@@ -211,15 +217,12 @@ async def launch_login_context(settings: BrowserLoginSettings, *, use_proxy: boo
 	if settings.humanize:
 		launch_kwargs['human_preset'] = 'careful'
 
-	proxy = get_playwright_proxy(use_proxy=use_proxy)
+	proxy = get_playwright_proxy(use_proxy=use_proxy, env_name=proxy_env, required=require_proxy)
 	if proxy:
 		launch_kwargs['proxy'] = proxy
-		if is_debug_enabled():
-			print(f'[INFO] Browser proxy enabled: {proxy["server"]}')
-		else:
-			print('[INFO] Browser proxy enabled')
+		print(f'[INFO] Browser proxy enabled ({proxy_env})')
 	elif use_proxy:
-		print('[WARN] Provider requires proxy but CHECKIN_PROXY_URL is not set')
+		print(f'[WARN] Optional proxy {proxy_env} is not set')
 
 	if settings.persist_profile:
 		from cloakbrowser import launch_persistent_context_async

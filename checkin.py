@@ -36,7 +36,7 @@ from utils.browser import (
 from utils.config import AccountConfig, AppConfig, load_accounts_config
 from utils.debug import debug_print, is_debug_enabled
 from utils.notify import notify
-from utils.proxy import get_playwright_proxy, get_proxy_server
+from utils.proxy import ProxyConfigurationError, get_playwright_proxy, get_proxy_server
 
 load_dotenv()
 
@@ -93,12 +93,14 @@ async def get_waf_cookies_with_browser(
 	required_cookies: list[str],
 	*,
 	use_proxy: bool = False,
+	proxy_env: str = 'CHECKIN_PROXY_URL',
+	require_proxy: bool = False,
 ):
 	"""使用浏览器获取 WAF cookies"""
 	print(f'[PROCESSING] {account_name}: Starting browser to get WAF cookies...')
 
 	launch_kwargs: dict = {'headless': True}
-	proxy = get_playwright_proxy(use_proxy=use_proxy)
+	proxy = get_playwright_proxy(use_proxy=use_proxy, env_name=proxy_env, required=require_proxy)
 	if proxy:
 		launch_kwargs['proxy'] = proxy
 	browser = await launch_async(**launch_kwargs)
@@ -134,7 +136,8 @@ async def get_waf_cookies_with_browser(
 		return waf_cookies
 
 	except Exception as e:
-		print(f'[FAILED] {account_name}: Error occurred while getting WAF cookies: {e}')
+		error = type(e).__name__ if use_proxy else str(e)
+		print(f'[FAILED] {account_name}: Error occurred while getting WAF cookies: {error}')
 		await browser.close()
 		return None
 
@@ -169,9 +172,15 @@ async def login_with_credentials(
 	)
 
 	try:
-		context = await launch_login_context(settings, use_proxy=provider_config.use_proxy)
+		context = await launch_login_context(
+			settings,
+			use_proxy=provider_config.use_proxy,
+			proxy_env=provider_config.proxy_env,
+			require_proxy=provider_config.require_proxy,
+		)
 	except Exception as e:
-		print(f'[FAILED] {account_name}: Browser launch failed: {e}')
+		error = type(e).__name__ if provider_config.use_proxy else str(e)
+		print(f'[FAILED] {account_name}: Browser launch failed: {error}')
 		return None
 
 	page = None
@@ -227,7 +236,8 @@ async def login_with_credentials(
 		return BrowserLoginResult(cookies=all_cookies, api_user=api_user)
 
 	except Exception as e:
-		print(f'[FAILED] {account_name}: Error during login: {e}')
+		error = type(e).__name__ if provider_config.use_proxy else str(e)
+		print(f'[FAILED] {account_name}: Error during login: {error}')
 		if page is not None:
 			await save_login_screenshot(page, provider_name, account_name, 'login-error')
 		await context.close()
@@ -267,6 +277,8 @@ async def prepare_cookies(account_name: str, provider_config, user_cookies: dict
 			login_url,
 			provider_config.waf_cookie_names,
 			use_proxy=provider_config.use_proxy,
+			proxy_env=provider_config.proxy_env,
+			require_proxy=provider_config.require_proxy,
 		)
 		if not waf_cookies:
 			print(f'[FAILED] {account_name}: Unable to get WAF cookies')
@@ -362,6 +374,18 @@ async def check_in_account(account: AccountConfig, account_index: int, app_confi
 
 	print(f'[INFO] {account_name}: Using provider "{account.provider}" ({provider_config.domain})')
 
+	try:
+		get_proxy_server(
+			use_proxy=provider_config.use_proxy,
+			env_name=provider_config.proxy_env,
+			required=provider_config.require_proxy,
+		)
+	except ProxyConfigurationError as exc:
+		print(f'[FAILED] {account_name}: {exc}')
+		if account.provider == 'agentrouter':
+			print('[HINT] Configure AGENTROUTER_PROXY_SUBSCRIPTION_URL or AGENTROUTER_PROXY_URL in GitHub Secrets')
+		return False, None, None
+
 	# 邮箱密码优先
 	all_cookies = None
 	resolved_api_user: str | None = None
@@ -417,16 +441,17 @@ def run_check_in_requests(
 ) -> tuple[bool, dict | None, dict | None]:
 	"""执行 HTTP 签到请求（同步，避免在 async 上下文中使用阻塞 httpx）。"""
 	try:
-		client_kwargs: dict = {'http2': True, 'timeout': 30.0}
-		proxy_url = get_proxy_server(use_proxy=use_proxy)
+		client_kwargs: dict = {'http2': True, 'timeout': 30.0, 'trust_env': False}
+		proxy_url = get_proxy_server(
+			use_proxy=use_proxy,
+			env_name=provider_config.proxy_env,
+			required=provider_config.require_proxy,
+		)
 		if proxy_url:
 			client_kwargs['proxy'] = proxy_url
-			if is_debug_enabled():
-				print(f'[INFO] {account_name}: HTTP client proxy enabled: {proxy_url}')
-			else:
-				print(f'[INFO] {account_name}: HTTP client proxy enabled')
+			print(f'[INFO] {account_name}: HTTP client proxy enabled ({provider_config.proxy_env})')
 		elif use_proxy:
-			print(f'[WARN] {account_name}: Provider requires proxy but CHECKIN_PROXY_URL is not set')
+			print(f'[WARN] {account_name}: Optional proxy {provider_config.proxy_env} is not set')
 
 		with httpx.Client(**client_kwargs) as client:
 			client.cookies.update(all_cookies)
@@ -468,8 +493,12 @@ def run_check_in_requests(
 			print(f'[FAILED] {account_name}: Auto check-in failed - {error}')
 			return False, user_info_before, user_info_after
 
+	except ProxyConfigurationError as exc:
+		print(f'[FAILED] {account_name}: {exc}')
+		return False, None, None
 	except Exception as e:
-		print(f'[FAILED] {account_name}: Error occurred during check-in process - {str(e)[:50]}...')
+		error = type(e).__name__ if provider_config.use_proxy else str(e)[:50]
+		print(f'[FAILED] {account_name}: Error occurred during check-in process - {error}')
 		return False, None, None
 
 
@@ -477,11 +506,9 @@ async def main():
 	"""主函数"""
 	if is_debug_enabled():
 		print('[INFO] DEBUG_MODE enabled')
-		proxy_server = os.getenv('CHECKIN_PROXY_URL', '').strip()
-		if proxy_server:
-			print(f'[INFO] Proxy endpoint available: {proxy_server} (enabled per provider use_proxy)')
-		else:
-			print('[INFO] CHECKIN_PROXY_URL not set; providers with use_proxy=true will run without proxy')
+		for proxy_env in ('CHECKIN_PROXY_URL', 'AGENTROUTER_PROXY_URL'):
+			state = 'configured' if os.getenv(proxy_env, '').strip() else 'not configured'
+			print(f'[INFO] {proxy_env}: {state}')
 	else:
 		print('[INFO] Debug mode disabled (set DEBUG_MODE=true to enable screenshots and verbose logs)')
 

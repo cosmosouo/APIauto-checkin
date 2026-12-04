@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-PROXY_DIR="${RUNNER_TEMP:-/tmp}/checkin-proxy"
+PROXY_DIR="${PROXY_DIR:-${RUNNER_TEMP:-/tmp}/checkin-proxy}"
 PID_FILE="${PROXY_DIR}/mihomo.pid"
 
 if [[ -f "${PID_FILE}" ]]; then
