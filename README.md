@@ -11,11 +11,6 @@
 
 本部署另含 **星驰专用模块**：使用网页面板登录令牌、自动续期、加密会话缓存和签到后状态回读。星驰账号使用独立的 `XINGCHI_ACCOUNTS` Secret，不能放入 `ANYROUTER_ACCOUNTS` 或 `PROVIDERS`。完整配置见 [星驰接入说明](docs/xingchi.md)。
 
-推荐搭配使用[Auo](https://github.com/millylee/auo)，支持任意 Claude Code Token 切换的工具。
-
-**维护开源不易，如果本项目帮助到了你，请帮忙点个 Star，谢谢!**
-
-用于 Claude Code 中转站 Any Router 网站多账号每日签到，一次 $25，限时注册即送 100 美金，[点击这里注册](https://anyrouter.top/register?aff=gSsN)。业界良心，支持 Claude Sonnet 4.5、GPT-5-Codex、Claude Code 百万上下文（使用 `/model sonnet[1m]` 开启），`gemini-2.5-pro` 模型。
 
 ## 功能特性
 
