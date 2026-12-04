@@ -368,6 +368,8 @@ def test_cli_uses_existing_notification_channel(monkeypatch, store, account):
 	sent = []
 	monkeypatch.setattr(xc, 'load_dotenv', lambda: None)
 	monkeypatch.setenv('XINGCHI_ACCOUNTS', '[{"auth_token":"example"}]')
+	monkeypatch.setenv('GITHUB_REPOSITORY', 'owner/checkin')
+	monkeypatch.setenv('GITHUB_RUN_ID', '12345')
 	monkeypatch.setattr(xc, 'state_store', lambda: store)
 	monkeypatch.setattr(
 		xc,
@@ -377,3 +379,4 @@ def test_cli_uses_existing_notification_channel(monkeypatch, store, account):
 	monkeypatch.setattr(notify, 'push_message', lambda *args, **kwargs: sent.append(args))
 	assert xc.main([]) == 0
 	assert sent[0][0] == '星驰 API 签到'
+	assert 'https://github.com/owner/checkin/actions/runs/12345' in sent[0][1]

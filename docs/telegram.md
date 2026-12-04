@@ -1,0 +1,51 @@
+# Telegram 签到通知
+
+## 配置两项 Secret
+
+在 [BotFather](https://t.me/BotFather) 中发送 `/newbot` 创建机器人；已有机器人可通过 BotFather 管理菜单获取 Token。
+
+打开刚创建的机器人，点击 Start 或发送 `/start`。个人聊天必须先由你主动开始，机器人才能向你发送消息。
+
+打开仓库 Settings → Secrets and variables → Actions → New repository secret，添加以下两项：
+
+| 名称 | 内容 |
+| --- | --- |
+| `TELEGRAM_BOT_TOKEN` | BotFather 提供的 Token。 |
+| `TELEGRAM_CHAT_ID` | 接收消息的聊天 ID，个人聊天为数字 ID，群组通常为负数；也可使用公开频道的 `@频道用户名`。 |
+
+Token 只保存到 Secrets，不要写入仓库文件、Issues 或工作流输入框。
+
+## 获取 Chat ID
+
+给自己的机器人发送一条新消息后，可以通过 Telegram 官方 Bot API 的 `getUpdates` 获取该会话的 `message.chat.id`。例如在自己的电脑中运行以下 Python 代码，Token 将在输入时隐藏，输出只显示聊天 ID：
+
+```python
+from getpass import getpass
+import json
+from urllib.request import urlopen
+
+token = getpass('Bot Token: ').strip()
+try:
+    with urlopen(f'https://api.telegram.org/bot{token}/getUpdates', timeout=30) as response:
+        updates = json.load(response)
+    for update in updates.get('result', []):
+        message = update.get('message') or update.get('channel_post') or {}
+        chat = message.get('chat') or {}
+        if 'id' in chat:
+            print(chat['id'])
+except Exception:
+    print('获取失败，请检查 Token、网络连接，以及机器人是否由其他程序管理。')
+```
+
+如果没有输出，请重新向机器人发一条消息后再获取。已有机器人若被其他程序通过 webhook 或轮询使用，应从该程序的会话配置取得 ID，避免干扰它的消息处理。群组接收需先添加机器人，频道接收需让机器人有发布权限。
+
+## 测试与结果查看
+
+1. 保存两个 Secret。
+2. 打开 Actions → **Telegram 通知测试** → Run workflow。
+3. 确认 Telegram 中收到“APIauto-checkin · 通知测试”。此任务不会运行任何站点的签到。
+4. 日常运行 **AnyRouter 自动签到** 后，通用账号汇总为一条通知，星驰单独发送一条。失败账号也会写进结果，即使余额没有变化也会推送。
+
+常见错误：Token 错误或已撤销；Chat ID 填成机器人用户名；未给机器人发送 `/start`；机器人被屏蔽；群组或频道没有相应权限。
+
+星驰使用独立任务推送，其通知频率不受 `CHECKIN_NOTIFY_ALWAYS` 影响。通用模块在 GitHub Actions 中已启用每次推送；本地可通过 `.env` 中的 `CHECKIN_NOTIFY_ALWAYS=true` 开启同样行为。

@@ -331,8 +331,16 @@ AGENTROUTER_PROXY_URL=http://127.0.0.1:7890
 
 ### Telegram Bot
 
-- `TELEGRAM_BOT_TOKEN`: Telegram Bot 的 Token
-- `TELEGRAM_CHAT_ID`: Telegram Chat ID
+在仓库 Settings → Secrets and variables → Actions 中添加：
+
+- `TELEGRAM_BOT_TOKEN`：从 [BotFather](https://t.me/BotFather) 获取的机器人 Token。
+- `TELEGRAM_CHAT_ID`：接收结果的聊天 ID。个人聊天使用数字 ID，群组 ID 通常是负数；公开频道也可使用 `@频道用户名`。
+
+先给机器人发送 `/start`，再进入 Actions → **Telegram 通知测试** → Run workflow，确认收到测试消息。此任务只发送测试消息，不执行签到。详细获取步骤见 [Telegram 配置说明](docs/telegram.md)。
+
+云端每次签到都会推送结果，包括成功、已签到和失败；AgentRouter、131479 等账号会汇总在一条通知中，星驰单独发送一条。消息带有对应运行的详情链接。AgentRouter 代理配置不会影响 Telegram 通知入口。
+
+本地运行如需每次推送，可设置 `CHECKIN_NOTIFY_ALWAYS=true`；不设置时，通用签到模块仍仅在失败或余额变化时通知。
 
 ### Gotify 推送
 

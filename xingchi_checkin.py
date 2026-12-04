@@ -329,6 +329,10 @@ def main(argv=None):
 		results = [{'name': '星驰配置', 'status': 'failed', 'message': str(error)}]
 	lines = [f'星驰签到 · {datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M:%S")}']
 	lines.extend(f'[{result["status"]}] {result["name"]}: {result["message"]}' for result in results)
+	repository = os.getenv('GITHUB_REPOSITORY', '').strip()
+	run_id = os.getenv('GITHUB_RUN_ID', '').strip()
+	if repository and run_id:
+		lines.append(f'运行详情：https://github.com/{repository}/actions/runs/{run_id}')
 	message = '\n'.join(lines)
 	print(message)
 	if not arguments.no_notify:

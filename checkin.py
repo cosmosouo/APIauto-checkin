@@ -535,9 +535,11 @@ async def main():
 	success_count = 0
 	total_count = len(accounts)
 	notification_content = []
+	notified_account_keys = set()
 	current_balances = {}
 	account_check_in_details = {}
-	need_notify = False
+	notify_always = os.getenv('CHECKIN_NOTIFY_ALWAYS', '').strip().lower() in {'1', 'true', 'yes', 'on'}
+	need_notify = notify_always
 	balance_changed = False
 
 	for i, account in enumerate(accounts):
@@ -585,7 +587,7 @@ async def main():
 						'success': success,
 					}
 
-			if should_notify_this_account:
+			if should_notify_this_account or (notify_always and account_key not in account_check_in_details):
 				account_name = account.get_display_name(i)
 				status = '[SUCCESS]' if success else '[FAIL]'
 				account_result = f'{status} {account_name}'
@@ -594,12 +596,14 @@ async def main():
 				elif user_info_after:
 					account_result += f'\n{user_info_after.get("error", "Unknown error")}'
 				notification_content.append(account_result)
+				notified_account_keys.add(account_key)
 
 		except Exception as e:
 			account_name = account.get_display_name(i)
 			print(f'[FAILED] {account_name} processing exception: {e}')
 			need_notify = True
 			notification_content.append(f'[FAIL] {account_name} exception: {str(e)[:50]}...')
+			notified_account_keys.add(account_key)
 
 	current_balance_hash = generate_balance_hash(current_balances) if current_balances else None
 	if current_balance_hash:
@@ -614,14 +618,14 @@ async def main():
 		else:
 			print('[INFO] No balance changes detected')
 
-	if balance_changed:
+	if balance_changed or notify_always:
 		for i, account in enumerate(accounts):
 			account_key = f'account_{i + 1}'
 			if account_key in account_check_in_details:
 				detail = account_check_in_details[account_key]
 				account_name = detail['name']
 				account_result = format_check_in_notification(detail)
-				if not any(account_name in item for item in notification_content):
+				if account_key not in notified_account_keys:
 					notification_content.append(account_result)
 
 	if current_balance_hash:
@@ -644,10 +648,12 @@ async def main():
 		time_info = f'[TIME] Execution time: {datetime.now().strftime("%Y-%m-%d %H:%M:%S")}'
 
 		notify_content = '\n\n'.join([time_info, '\n'.join(notification_content), '\n'.join(summary)])
+		github_run_id = os.getenv('GITHUB_RUN_ID', '').strip()
+		github_repo = os.getenv('GITHUB_REPOSITORY', '').strip()
+		if github_run_id and github_repo:
+			notify_content += f'\n\n运行详情：https://github.com/{github_repo}/actions/runs/{github_run_id}'
 		screenshot_paths = take_pending_screenshots() if is_debug_enabled() else []
 		if screenshot_paths:
-			github_run_id = os.getenv('GITHUB_RUN_ID', '').strip()
-			github_repo = os.getenv('GITHUB_REPOSITORY', '').strip()
 			screenshot_hint = f'[SCREENSHOT] {len(screenshot_paths)} debug screenshot(s) saved'
 			if github_run_id and github_repo:
 				run_url = f'https://github.com/{github_repo}/actions/runs/{github_run_id}'
@@ -658,7 +664,7 @@ async def main():
 
 		print(notify_content)
 		notify.push_message('AnyRouter Check-in Alert', notify_content, msg_type='text')
-		print('[NOTIFY] Notification sent due to failures or balance changes')
+		print('[NOTIFY] Check-in results passed to notification services')
 	else:
 		print('[INFO] All accounts successful and no balance changes detected, notification skipped')
 
