@@ -1,6 +1,6 @@
 import json
 
-from scripts.diagnose_agentrouter_proxy import classify
+from scripts.diagnose_agentrouter_proxy import classify, subscription_content_metadata, subscription_metadata
 
 
 def test_diagnostics_recognize_download_failure():
@@ -32,3 +32,40 @@ def test_diagnostics_distinguish_network_and_config_errors():
 	assert result['config_error'] is True
 	assert result['network_timeout'] is True
 	assert result['tls_error'] is True
+
+
+def test_missing_provider_proxies_field_is_recognized():
+	result = classify('', 'Initial proxy provider subscription error: file must have a `proxies` field')
+	assert result['subscription_format_error'] is True
+
+
+def test_url_metadata_does_not_expose_subscription_url():
+	value = 'https://private.example/sub?token=PRIVATE_TOKEN'
+	metadata = subscription_metadata(value)
+	assert metadata['http_url'] is True
+	assert metadata['local_address'] is False
+	assert 'PRIVATE_TOKEN' not in json.dumps(metadata)
+	assert 'private.example' not in json.dumps(metadata)
+
+
+def test_install_links_are_distinguished_from_subscription_urls():
+	metadata = subscription_metadata('clash://install-config?url=https%3A%2F%2Fprivate.example')
+	assert metadata['install_link'] is True
+	assert metadata['http_url'] is False
+
+
+def test_loopback_urls_are_reported():
+	assert subscription_metadata('http://127.0.0.1:7890')['local_address'] is True
+
+
+def test_subscription_content_reports_only_format():
+	metadata = subscription_content_metadata(b'proxies:\n  - name: PRIVATE_NODE\n')
+	assert metadata['has_proxies_field'] is True
+	assert 'PRIVATE_NODE' not in json.dumps(metadata)
+	assert subscription_content_metadata(b'<!DOCTYPE html><html>PRIVATE_TOKEN</html>')['html'] is True
+
+
+def test_base64_node_list_is_identified():
+	metadata = subscription_content_metadata(b'dm1lc3M6Ly9QUklWQVRFX05PREU=')
+	assert metadata['base64_node_list'] is True
+	assert metadata['has_proxies_field'] is False
