@@ -30,7 +30,7 @@
 
 部署后定时任务暂时关闭。先完成下方账号配置，再到 [Actions](https://github.com/cosmosouo/APIauto-checkin/actions/workflows/checkin.yml) 手动运行一次；如只需验证部署，可勾选 `validate_only`，此模式仅安装依赖并运行现有测试，不读取账号密钥或执行签到。
 
-正式签到确认成功后，在 **Settings → Secrets and variables → Actions → Variables** 将 `CHECKIN_SCHEDULE_ENABLED` 改为 `true`，即可按原项目设置每 6 小时运行。设置为 `false` 可暂停定时运行，手动运行仍可使用。
+正式签到确认成功后，在 **Settings → Secrets and variables → Actions → Variables** 将 `CHECKIN_SCHEDULE_ENABLED` 改为 `true`，即可启用[定时签到](#执行时间)。设置为 `false` 可暂停定时运行，手动运行仍可使用。
 
 ### 2. 获取账号信息
 
@@ -125,7 +125,7 @@
 
 ## 执行时间
 
-- 脚本每 6 小时执行一次（1. action 无法准确触发，基本延时 1~1.5h；2. 目前观测到 anyrouter 的签到是每 24h 而不是零点就可签到）
+- 签到任务每天在北京时间 00:00 和 12:00 调度，GitHub Actions 可能延迟启动。根据目前观测，AnyRouter 的签到间隔为 24 小时。
 - 你也可以随时手动触发签到
 
 ## 注意事项

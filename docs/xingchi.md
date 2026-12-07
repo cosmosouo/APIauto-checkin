@@ -63,7 +63,7 @@ uv run python -c "from cryptography.fernet import Fernet; print(Fernet.generate_
 
 手动确认真实签到成功后，打开 **Settings → Secrets and variables → Actions → Variables**，将 `CHECKIN_SCHEDULE_ENABLED` 改为 `true`。
 
-工作流沿用每 6 小时一次的调度；已领取时只查询，不重复领取。设为 `false` 暂停定时任务，手动运行仍可使用。
+工作流每天在北京时间 00:00 和 12:00 调度。已领取时只查询。设为 `false` 暂停定时任务，手动运行仍可使用。
 
 ## 会话失效与缓存重置
 
