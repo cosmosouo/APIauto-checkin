@@ -1,5 +1,4 @@
 import re
-from html import unescape
 
 import httpx
 
@@ -11,9 +10,11 @@ class AgentRouterSessionError(RuntimeError):
 
 
 def _response_format(response: httpx.Response) -> str:
+	media_type = response.headers.get('content-type', '').partition(';')[0].strip().lower()
 	if response.headers.get('cf-mitigated', '').lower() == 'challenge':
 		return 'access challenge'
-	media_type = response.headers.get('content-type', '').partition(';')[0].strip().lower()
+	if media_type == 'text/html' and b'CF_APP_WAF' in response.content[:65536]:
+		return 'access challenge'
 	if media_type in {'application/json', 'text/html', 'text/plain', 'application/javascript', 'text/javascript'}:
 		return media_type
 	return 'other content' if response.content else 'empty response'
@@ -24,13 +25,16 @@ def _request_success(client: httpx.Client, method: str, path: str, operation: st
 		response = client.request(method, path, **kwargs)
 	except httpx.RequestError as exc:
 		raise AgentRouterSessionError(f'{operation}: {type(exc).__name__}') from exc
+	response_format = _response_format(response)
+	if response_format == 'access challenge':
+		raise AgentRouterSessionError(f'{operation}: site access verification required (HTTP {response.status_code})')
 	if response.status_code != 200:
 		raise AgentRouterSessionError(f'{operation}: HTTP {response.status_code}')
 	try:
 		payload = response.json()
 	except ValueError as exc:
 		raise AgentRouterSessionError(
-			f'{operation}: expected JSON, received HTTP {response.status_code} {_response_format(response)}'
+			f'{operation}: expected JSON, received HTTP {response.status_code} {response_format}'
 		) from exc
 	if not isinstance(payload, dict) or payload.get('success') is not True:
 		raise AgentRouterSessionError(f'{operation}: server rejected the request')
@@ -83,13 +87,6 @@ def probe_public_endpoints() -> None:
 				if title:
 					title_text = ' '.join(title.group(1).split())
 					print(f'Public page title: {title_text!r}')
-				if path == '/api/status':
-					visible = re.sub(r'<(script|style)\b[^>]*>.*?</\1\s*>', '', markup, flags=re.I | re.S)
-					visible = ' '.join(unescape(re.sub(r'<[^>]+>', ' ', visible)).split())
-					scripts = len(re.findall(r'<script\b', markup, re.I))
-					print(
-						f'Public status HTML: {len(response.content)} bytes, {scripts} scripts, text={visible[:160]!r}'
-					)
 				entry = re.search(r'<script\b[^>]*\bsrc="(/assets/[\w.-]+\.js)"', markup, re.I)
 				if path == '/login' and entry:
 					paths.append(entry.group(1))

@@ -127,6 +127,19 @@ def test_agentrouter_stops_when_logout_is_rejected():
 	assert steps == ['/api/user/login', '/api/user/logout']
 
 
+def test_agentrouter_stops_at_site_access_verification():
+	steps = []
+
+	def respond(request):
+		steps.append(request.url.path)
+		return httpx.Response(200, headers={'Content-Type': 'text/html'}, text='<html>CF_APP_WAF</html>')
+
+	with httpx.Client(base_url='https://ps.air-outer.com', transport=httpx.MockTransport(respond)) as client:
+		with pytest.raises(AgentRouterSessionError, match='initial login: site access verification required'):
+			relogin_agentrouter(client, 'test@example.com', 'test-value', 'new-api-user')
+	assert steps == ['/api/user/login']
+
+
 @pytest.mark.asyncio
 async def test_agentrouter_needs_credentials_to_relogin(monkeypatch, capsys):
 	client = MagicMock()
