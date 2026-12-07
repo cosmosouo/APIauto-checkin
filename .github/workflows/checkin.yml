@@ -155,35 +155,8 @@ jobs:
         PROXY_REQUIRED: false
       run: bash scripts/setup_mihomo_proxy.sh
 
-    - name: 配置 AgentRouter 独立代理
-      env:
-        AGENTROUTER_PROXY_ENABLED: ${{ vars.AGENTROUTER_PROXY_ENABLED || 'false' }}
-        AGENTROUTER_PROXY_URL: ${{ secrets.AGENTROUTER_PROXY_URL }}
-        PROXY_SUBSCRIPTION_URL: ${{ secrets.AGENTROUTER_PROXY_SUBSCRIPTION_URL }}
-        PROXY_DIR: ${{ runner.temp }}/agentrouter-proxy
-        PROXY_PORT: 7891
-        PROXY_OUTPUT_ENV: AGENTROUTER_PROXY_URL
-        PROXY_TEST_URL: https://agentrouter.org/api/status
-        PROXY_TEST_ATTEMPTS: 12
-        PROXY_TEST_TIMEOUT: 8
-        MIHOMO_VERSION: v1.19.27
-        PROXY_REQUIRED: true
-      run: |
-        if [[ "${AGENTROUTER_PROXY_ENABLED}" != "true" ]]; then
-          echo "::warning::AgentRouter 独立代理已暂停，不会读取订阅或登录该平台；其他平台继续执行。"
-        elif [[ -n "${AGENTROUTER_PROXY_URL}" ]]; then
-          echo "[INFO] AgentRouter 使用独立代理地址。"
-        elif [[ -n "${PROXY_SUBSCRIPTION_URL}" ]]; then
-          if bash scripts/setup_mihomo_proxy.sh > "${RUNNER_TEMP}/agentrouter-proxy-setup.log" 2>&1; then
-            echo "[SUCCESS] AgentRouter 独立代理已通过目标站点连通性检查。"
-          else
-            if ! python -m scripts.diagnose_agentrouter_proxy --explain-only; then
-              echo "::warning::AgentRouter 独立代理配置失败，其他平台继续执行。请先确认代理服务允许云端自动使用。"
-            fi
-          fi
-        else
-          echo "::warning::未配置 AgentRouter 专用代理；如有 AgentRouter 账号，该账号将提示失败。请添加 AGENTROUTER_PROXY_SUBSCRIPTION_URL 或 AGENTROUTER_PROXY_URL。"
-        fi
+    - name: AgentRouter 直连
+      run: echo "[INFO] AgentRouter 使用 https://ps.air-outer.com 直连，无需代理订阅。"
 
     - name: 执行签到
       env:
@@ -193,7 +166,6 @@ jobs:
         CHECKIN_WAIT_TIMEOUT_MS: 120000
         ANYROUTER_ACCOUNTS: ${{ secrets.ANYROUTER_ACCOUNTS }}
         PROVIDERS: ${{ secrets.PROVIDERS }}
-        AGENTROUTER_PROXY_URL: ${{ vars.AGENTROUTER_PROXY_ENABLED == 'true' && (secrets.AGENTROUTER_PROXY_URL || env.AGENTROUTER_PROXY_URL) || '' }}
         DINGDING_WEBHOOK: ${{ secrets.DINGDING_WEBHOOK }}
         EMAIL_USER: ${{ secrets.EMAIL_USER }}
         EMAIL_PASS: ${{ secrets.EMAIL_PASS }}
@@ -229,12 +201,6 @@ jobs:
 
     - name: 停止代理
       if: always()
-      run: bash scripts/stop_mihomo_proxy.sh
-
-    - name: 停止 AgentRouter 独立代理
-      if: always()
-      env:
-        PROXY_DIR: ${{ runner.temp }}/agentrouter-proxy
       run: bash scripts/stop_mihomo_proxy.sh
 
     - name: 执行结果

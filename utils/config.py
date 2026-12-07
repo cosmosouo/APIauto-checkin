@@ -8,6 +8,8 @@ import os
 from dataclasses import dataclass
 from typing import Dict, List, Literal
 
+AGENTROUTER_DOMAIN = 'https://ps.air-outer.com'
+
 
 @dataclass
 class ProviderConfig:
@@ -28,9 +30,12 @@ class ProviderConfig:
 
 	def __post_init__(self):
 		if self.name == 'agentrouter':
-			self.use_proxy = True
+			self.domain = AGENTROUTER_DOMAIN
+			self.use_proxy = False
 			self.proxy_env = 'AGENTROUTER_PROXY_URL'
-			self.require_proxy = True
+			self.require_proxy = False
+			self.bypass_method = None
+			self.waf_cookie_names = None
 
 		required_waf_cookies = set()
 		if self.waf_cookie_names and isinstance(self.waf_cookie_names, List):
@@ -105,14 +110,12 @@ class AppConfig:
 			),
 			'agentrouter': ProviderConfig(
 				name='agentrouter',
-				domain='https://agentrouter.org',
+				domain=AGENTROUTER_DOMAIN,
 				login_path='/login',
 				sign_in_path=None,  # 无需签到接口，查询用户信息时自动完成签到
 				user_info_path='/api/user/self',
 				api_user_key='new-api-user',
-				bypass_method='waf_cookies',
-				waf_cookie_names=['acw_tc'],
-				use_proxy=True,
+				use_proxy=False,
 				persist_profile=False,
 			),
 		}

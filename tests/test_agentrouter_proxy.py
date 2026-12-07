@@ -17,32 +17,47 @@ def clear_proxy_settings(monkeypatch):
 		monkeypatch.delenv(env_name, raising=False)
 
 
-def test_agentrouter_requires_its_own_proxy():
+def test_agentrouter_uses_direct_address_without_proxy_or_waf_cookies():
 	provider = AppConfig.load_from_env().get_provider('agentrouter')
-	assert provider.use_proxy is True
-	assert provider.require_proxy is True
-	assert provider.proxy_env == 'AGENTROUTER_PROXY_URL'
+	assert provider.domain == 'https://ps.air-outer.com'
+	assert provider.use_proxy is False
+	assert provider.require_proxy is False
+	assert provider.needs_waf_cookies() is False
+	assert provider.waf_cookie_names == []
+	assert provider.sign_in_path is None
 
 
-def test_legacy_provider_override_cannot_reenable_direct_connection(monkeypatch):
+@pytest.mark.parametrize('legacy_proxy', [False, True])
+def test_legacy_provider_override_migrates_to_direct_address(monkeypatch, legacy_proxy):
 	monkeypatch.setenv(
 		'PROVIDERS',
-		json.dumps({'agentrouter': {'domain': 'https://agentrouter.org', 'use_proxy': False}}),
+		json.dumps(
+			{
+				'agentrouter': {
+					'domain': 'https://agentrouter.org',
+					'use_proxy': legacy_proxy,
+					'bypass_method': 'waf_cookies',
+					'waf_cookie_names': ['acw_tc'],
+				},
+			}
+		),
 	)
 	provider = AppConfig.load_from_env().get_provider('agentrouter')
-	assert provider.use_proxy is True
-	assert provider.require_proxy is True
-	assert provider.proxy_env == 'AGENTROUTER_PROXY_URL'
+	assert provider.domain == 'https://ps.air-outer.com'
+	assert provider.use_proxy is False
+	assert provider.require_proxy is False
+	assert provider.needs_waf_cookies() is False
 	assert provider.sign_in_path is None
 
 
 @pytest.mark.parametrize('email_login', [True, False])
 @pytest.mark.asyncio
-async def test_missing_proxy_blocks_login_and_cookie_requests(monkeypatch, email_login, capsys):
+async def test_direct_agentrouter_login_ignores_old_proxy_settings(monkeypatch, email_login):
 	monkeypatch.setenv('CHECKIN_PROXY_URL', 'http://shared.example:7890')
-	login = AsyncMock()
-	prepare = AsyncMock()
-	requests = MagicMock()
+	monkeypatch.setenv('AGENTROUTER_PROXY_URL', 'invalid-old-proxy')
+	login = AsyncMock(return_value=BrowserLoginResult(cookies={'session': 'fresh'}, api_user='2'))
+	prepare = AsyncMock(return_value={'session': 'test'})
+	requests = MagicMock(return_value=(True, None, None))
 	monkeypatch.setattr(checkin, 'login_with_credentials', login)
 	monkeypatch.setattr(checkin, 'prepare_cookies', prepare)
 	monkeypatch.setattr(checkin, 'run_check_in_requests', requests)
@@ -53,18 +68,23 @@ async def test_missing_proxy_blocks_login_and_cookie_requests(monkeypatch, email
 		email='test@example.com' if email_login else None,
 		password='test-value' if email_login else None,
 	)
-	assert await checkin.check_in_account(account, 0, AppConfig.load_from_env()) == (False, None, None)
-	login.assert_not_called()
-	prepare.assert_not_called()
-	requests.assert_not_called()
-	assert 'AGENTROUTER_PROXY_SUBSCRIPTION_URL' in capsys.readouterr().out
+	assert await checkin.check_in_account(account, 0, AppConfig.load_from_env()) == (True, None, None)
+	assert requests.call_args.args[3].domain == 'https://ps.air-outer.com'
+	assert requests.call_args.kwargs['use_proxy'] is False
+	if email_login:
+		login.assert_awaited_once()
+		prepare.assert_not_awaited()
+		assert requests.call_args.kwargs['api_user_override'] == '2'
+	else:
+		prepare.assert_awaited_once()
+		login.assert_not_awaited()
 
 
 @pytest.mark.asyncio
-async def test_failed_agentrouter_account_does_not_stop_other_accounts(monkeypatch):
+async def test_failed_agentrouter_login_does_not_stop_other_accounts(monkeypatch):
 	app_config = AppConfig.load_from_env()
 	app_config.providers['direct'] = ProviderConfig(name='direct', domain='https://direct.example')
-	login = AsyncMock(return_value=BrowserLoginResult(cookies={'session': 'test'}, api_user='2'))
+	login = AsyncMock(side_effect=[None, BrowserLoginResult(cookies={'session': 'test'}, api_user='2')])
 	requests = MagicMock(return_value=(True, None, None))
 	monkeypatch.setattr(checkin, 'login_with_credentials', login)
 	monkeypatch.setattr(checkin, 'run_check_in_requests', requests)
@@ -74,92 +94,84 @@ async def test_failed_agentrouter_account_does_not_stop_other_accounts(monkeypat
 	]
 	results = [await checkin.check_in_account(account, index, app_config) for index, account in enumerate(accounts)]
 	assert [result[0] for result in results] == [False, True]
-	login.assert_awaited_once()
+	assert login.await_count == 2
 	requests.assert_called_once()
 	assert requests.call_args.kwargs['use_proxy'] is False
 
 
 @pytest.mark.asyncio
-async def test_login_browser_uses_dedicated_authenticated_proxy(monkeypatch, capsys):
+async def test_agentrouter_browser_does_not_use_dedicated_or_shared_proxy(monkeypatch):
 	monkeypatch.setenv('CHECKIN_PROXY_URL', 'http://shared.example:7890')
-	monkeypatch.setenv('AGENTROUTER_PROXY_URL', 'http://test-user:test-value@dedicated.example:7891')
-	monkeypatch.setenv('DEBUG_MODE', 'true')
+	monkeypatch.setenv('AGENTROUTER_PROXY_URL', 'invalid-old-proxy')
 	context = AsyncMock()
 	browser = AsyncMock()
 	browser.new_context.return_value = context
 	launch = AsyncMock(return_value=browser)
 	monkeypatch.setitem(sys.modules, 'cloakbrowser', SimpleNamespace(launch_async=launch))
-	settings = load_browser_login_settings('test', 'agentrouter', persist_profile=False)
-	await launch_login_context(settings, use_proxy=True, proxy_env='AGENTROUTER_PROXY_URL', require_proxy=True)
-	assert launch.call_args.kwargs['proxy'] == {
-		'server': 'http://dedicated.example:7891',
-		'username': 'test-user',
-		'password': 'test-value',
-	}
-	output = capsys.readouterr().out
-	assert 'test-value' not in output
-	assert 'dedicated.example' not in output
+	provider = AppConfig.load_from_env().get_provider('agentrouter')
+	settings = load_browser_login_settings('test', 'agentrouter', persist_profile=provider.persist_profile)
+	await launch_login_context(
+		settings,
+		use_proxy=provider.use_proxy,
+		proxy_env=provider.proxy_env,
+		require_proxy=provider.require_proxy,
+	)
+	assert 'proxy' not in launch.call_args.kwargs
 
 
 @pytest.mark.asyncio
-async def test_missing_required_proxy_blocks_browser_launch(monkeypatch):
+async def test_missing_required_proxy_still_blocks_other_provider_browser_launch(monkeypatch):
 	launch = AsyncMock()
 	monkeypatch.setitem(sys.modules, 'cloakbrowser', SimpleNamespace(launch_async=launch))
-	settings = load_browser_login_settings('test', 'agentrouter', persist_profile=False)
+	settings = load_browser_login_settings('test', 'custom', persist_profile=False)
 	with pytest.raises(ProxyConfigurationError):
-		await launch_login_context(settings, use_proxy=True, proxy_env='AGENTROUTER_PROXY_URL', require_proxy=True)
+		await launch_login_context(settings, use_proxy=True, proxy_env='CHECKIN_PROXY_URL', require_proxy=True)
 	launch.assert_not_called()
 
 
 @pytest.mark.asyncio
-async def test_waf_browser_uses_dedicated_proxy(monkeypatch):
-	monkeypatch.setenv('AGENTROUTER_PROXY_URL', 'http://dedicated.example:7891')
-	page = AsyncMock()
-	page.context.cookies.return_value = [{'name': 'acw_tc', 'value': 'test-waf'}]
-	browser = AsyncMock()
-	browser.new_page.return_value = page
-	launch = AsyncMock(return_value=browser)
+async def test_direct_agentrouter_session_does_not_start_waf_browser(monkeypatch):
+	launch = AsyncMock()
 	monkeypatch.setattr(checkin, 'launch_async', launch)
-	monkeypatch.setattr(checkin, 'prepare_browser_page', AsyncMock())
-	monkeypatch.setattr(checkin, 'wait_for_waf_ready', AsyncMock())
 	provider = AppConfig.load_from_env().get_provider('agentrouter')
 	result = await checkin.prepare_cookies('test', provider, {'session': 'test-session'})
-	assert result == {'acw_tc': 'test-waf', 'session': 'test-session'}
-	assert launch.call_args.kwargs['proxy'] == {'server': 'http://dedicated.example:7891'}
+	assert result == {'session': 'test-session'}
+	launch.assert_not_awaited()
 
 
 @pytest.mark.asyncio
-async def test_password_login_passes_provider_proxy_settings(monkeypatch):
+async def test_password_login_targets_direct_site_without_proxy(monkeypatch):
 	provider = AppConfig.load_from_env().get_provider('agentrouter')
 	context = AsyncMock()
 	launch = AsyncMock(return_value=context)
+	navigate = AsyncMock()
+	verify = AsyncMock(return_value={'id': 1})
 	monkeypatch.setattr(checkin, 'launch_login_context', launch)
 	monkeypatch.setattr(checkin, 'prepare_browser_page', AsyncMock())
-	monkeypatch.setattr(checkin, 'navigate_login_page', AsyncMock())
+	monkeypatch.setattr(checkin, 'navigate_login_page', navigate)
 	monkeypatch.setattr(checkin, 'is_logged_in', AsyncMock(return_value=True))
-	monkeypatch.setattr(checkin, 'verify_browser_login', AsyncMock(return_value={'id': 1}))
+	monkeypatch.setattr(checkin, 'verify_browser_login', verify)
 	context.cookies.return_value = [{'name': 'session', 'value': 'test'}]
 	result = await checkin.login_with_credentials('test', provider, 'agentrouter', 'test@example.com', 'test-value')
 	assert result.api_user == '1'
 	assert launch.call_args.kwargs == {
-		'use_proxy': True,
+		'use_proxy': False,
 		'proxy_env': 'AGENTROUTER_PROXY_URL',
-		'require_proxy': True,
+		'require_proxy': False,
 	}
+	assert navigate.call_args.args[1] == 'https://ps.air-outer.com/login'
+	assert verify.call_args.args[1] == 'https://ps.air-outer.com/console'
 
 
 @pytest.mark.parametrize('provider_name', ['agentrouter', 'custom', 'direct'])
 def test_http_client_uses_only_its_provider_route(monkeypatch, provider_name):
 	monkeypatch.setenv('CHECKIN_PROXY_URL', 'http://shared.example:7890')
-	monkeypatch.setenv('AGENTROUTER_PROXY_URL', 'http://dedicated.example:7891')
+	monkeypatch.setenv('AGENTROUTER_PROXY_URL', 'invalid-old-proxy')
 	monkeypatch.setenv('HTTPS_PROXY', 'http://ambient.example:8888')
 	client_factory = MagicMock()
 	monkeypatch.setattr(checkin.httpx, 'Client', client_factory)
-	monkeypatch.setattr(
-		checkin,
-		'get_user_info',
-		lambda *arguments: {'success': True, 'display': 'ok'},
-	)
+	user_info = MagicMock(return_value={'success': True, 'display': 'ok'})
+	monkeypatch.setattr(checkin, 'get_user_info', user_info)
 	provider = ProviderConfig(
 		name=provider_name,
 		domain='https://site.example',
@@ -170,17 +182,19 @@ def test_http_client_uses_only_its_provider_route(monkeypatch, provider_name):
 	result = checkin.run_check_in_requests(account.cookies, account, 'test', provider, use_proxy=provider.use_proxy)
 	assert result[0] is True
 	assert client_factory.call_args.kwargs['trust_env'] is False
-	if provider_name == 'direct':
-		assert 'proxy' not in client_factory.call_args.kwargs
+	if provider_name == 'custom':
+		assert client_factory.call_args.kwargs['proxy'] == 'http://shared.example:7890'
 	else:
-		expected = 'http://dedicated.example:7891' if provider_name == 'agentrouter' else 'http://shared.example:7890'
-		assert client_factory.call_args.kwargs['proxy'] == expected
+		assert 'proxy' not in client_factory.call_args.kwargs
+	if provider_name == 'agentrouter':
+		assert user_info.call_count == 2
+		assert all(call.args[2] == 'https://ps.air-outer.com/api/user/self' for call in user_info.call_args_list)
 
 
-def test_http_client_does_not_connect_when_required_proxy_is_missing(monkeypatch):
+def test_other_provider_still_rejects_missing_required_proxy(monkeypatch):
 	client_factory = MagicMock()
 	monkeypatch.setattr(checkin.httpx, 'Client', client_factory)
-	provider = AppConfig.load_from_env().get_provider('agentrouter')
-	account = AccountConfig(cookies={'session': 'test'}, api_user='1', provider='agentrouter')
+	provider = ProviderConfig(name='custom', domain='https://site.example', require_proxy=True)
+	account = AccountConfig(cookies={'session': 'test'}, api_user='1', provider='custom')
 	assert checkin.run_check_in_requests(account.cookies, account, 'test', provider) == (False, None, None)
 	client_factory.assert_not_called()

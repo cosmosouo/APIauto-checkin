@@ -382,8 +382,6 @@ async def check_in_account(account: AccountConfig, account_index: int, app_confi
 		)
 	except ProxyConfigurationError as exc:
 		print(f'[FAILED] {account_name}: {exc}')
-		if account.provider == 'agentrouter':
-			print('[HINT] Configure AGENTROUTER_PROXY_SUBSCRIPTION_URL or AGENTROUTER_PROXY_URL in GitHub Secrets')
 		return False, None, None
 
 	# 邮箱密码优先

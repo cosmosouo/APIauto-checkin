@@ -265,37 +265,36 @@
   - `bypass_method: "waf_cookies"`（需要先获取 WAF cookies，然后执行签到）
   - `sign_in_path: "/api/user/sign_in"`
 - `agentrouter`：
-  - `bypass_method: "waf_cookies"`（需要获取 `acw_tc`）
+  - `domain: "https://ps.air-outer.com"`（直连地址）
+  - `bypass_method: null`（不额外启动 WAF Cookie 浏览器）
   - `sign_in_path: null`（查询用户信息时自动签到）
-  - `use_proxy: true`（强制使用 `AGENTROUTER_PROXY_URL` 独立代理）
+  - `use_proxy: false`（浏览器登录与接口请求均直连）
 
 **重要提示**：
 
 - `PROVIDERS` 是可选的，不配置则使用内置的 `anyrouter` 和 `agentrouter`
 - 自定义的 provider 配置会覆盖同名的默认配置
 
-## AgentRouter 独立代理配置（必需）
+## AgentRouter 直连配置
 
-AgentRouter 的浏览器登录、WAF cookies 和签到请求统一使用专用代理。代理未配置时，该账号会立即提示失败，其他平台继续执行。旧 `PROVIDERS` 中即使写了 `agentrouter.use_proxy: false`，也会自动启用独立代理，无需改动原来的账号配置。
+AgentRouter 已切换为 [https://ps.air-outer.com](https://ps.air-outer.com)。浏览器登录和 `/api/user/self` 请求均直连，无需代理订阅。
 
-在仓库 Settings -> Secrets and variables -> Actions -> Repository secrets 中**任选一种**添加：
+在仓库 Secret `ANYROUTER_ACCOUNTS` 中保留 `"provider": "agentrouter"`，使用该站点的账号密码：
 
-- `AGENTROUTER_PROXY_SUBSCRIPTION_URL`：Clash/Mihomo YAML 订阅链接。云端会单独启动端口 `7891` 的代理，并检查能否通过该代理访问 `https://agentrouter.org/api/status`。
-- `AGENTROUTER_PROXY_URL`：云端能够访问的 HTTP(S) 代理地址，可含用户名密码，例如 `http://username:password@proxy.example.com:7890`。两项都设置时，此项优先。
-
-不要把订阅链接填进 `AGENTROUTER_PROXY_URL`，也不要把电脑的 `127.0.0.1` 地址填进 GitHub Secret；GitHub 运行器无法连接你电脑的本地代理。无需设置全局 `HTTP_PROXY` 或 `HTTPS_PROXY`。星驰与默认直连的其他平台不使用 AgentRouter 的专用代理。
-
-本地运行时，可在 `.env` 中指向已启动的代理：
-
-```bash
-AGENTROUTER_PROXY_URL=http://127.0.0.1:7890
+```json
+[
+  {
+    "name": "AgentRouter",
+    "provider": "agentrouter",
+    "email": "填写登录账号或邮箱",
+    "password": "填写登录密码"
+  }
+]
 ```
 
-云端 AgentRouter 代理默认暂停。只有确认代理服务允许 GitHub 云端自动使用后，才在 Settings -> Secrets and variables -> Actions -> Variables 中将 `AGENTROUTER_PROXY_ENABLED` 设为 `true`。值为 `false` 或未设置时，不拉取专用订阅、不使用专用代理、不登录 AgentRouter，其他平台和通知继续运行。仅更新 Secret 不会恢复拉取。
+已有账号无需重新保存。旧 `PROVIDERS` 中 AgentRouter 的域名、代理和 WAF Cookie 设置会自动迁移为上述直连方式，其他平台配置仍按原值加载。账号密码登录后自动获取当前站点的 session 和用户 ID；手动 Cookie 模式需使用新地址对应的有效会话。
 
-如果机场提示“订阅安全风险拦截”或已重置订阅，请保持暂停，按服务商要求使用推荐客户端并重新导入最新订阅。旧链接已失效；网页 HTML 可能是安全拦截页，不能据此认定复制了错误链接。不要通过伪装客户端标识绕过限制。
-
-确认允许且完成配置后，打开 Actions -> AnyRouter 自动签到 -> Run workflow，保持“仅验证部署”未勾选。查看 `checkin` 中的“配置 AgentRouter 独立代理”和“执行签到”。完整步骤及常见错误见 [AgentRouter 独立代理说明](docs/agentrouter-proxy.md)。
+工作流不再读取 `AGENTROUTER_PROXY_SUBSCRIPTION_URL`、不启动 AgentRouter 专用代理。旧 `AGENTROUTER_PROXY_ENABLED` 开关不影响新的直连登录。打开 Actions -> AnyRouter 自动签到 -> Run workflow，保持“仅验证部署”未勾选，在“执行签到”中查看结果。完整说明见 [AgentRouter 直连说明](docs/agentrouter-proxy.md)。
 
 ### 其他平台的可选代理
 
@@ -388,7 +387,7 @@ uv run python -m cloakbrowser install
 # 创建 .env 文件并配置（注意：JSON 必须是单行格式）
 # 示例：
 # ANYROUTER_ACCOUNTS=[{"name":"账号1","email":"your@email.com","password":"your_password"}]
-# PROVIDERS={"agentrouter":{"domain":"https://agentrouter.org"}}
+# PROVIDERS={"custom":{"domain":"https://example.com"}}
 # PROXY_SUBSCRIPTION_URL=https://example.com/sub?token=xxx
 # CHECKIN_PROXY_URL=http://127.0.0.1:7890
 
