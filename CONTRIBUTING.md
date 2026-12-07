@@ -1,6 +1,6 @@
 # 贡献指南
 
-感谢你有兴趣为 anyrouter-check-in 项目做出贡献！本文档将指导你如何参与项目开发。
+欢迎为 APIauto-checkin 的星驰签到和通知功能贡献代码。
 
 ## 📋 目录
 
@@ -22,28 +22,19 @@
 ### 克隆仓库
 
 ```bash
-git clone https://github.com/你的用户名/anyrouter-check-in.git
-cd anyrouter-check-in
+git clone https://github.com/你的用户名/APIauto-checkin.git
+cd APIauto-checkin
 ```
 
 ### 安装依赖
 
 ```bash
-# 安装所有依赖（包括开发依赖）
-uv sync --dev
-
-# 安装 CloakBrowser 浏览器；也可以通过 CLOAKBROWSER_BINARY_PATH 指向本地浏览器
-uv run python -m cloakbrowser install
+uv sync --dev --frozen
 ```
 
 ### 配置环境变量
 
-创建 `.env` 文件并配置测试账号信息：
-
-```bash
-# 示例配置（注意：JSON 必须是单行格式）
-ANYROUTER_ACCOUNTS=[{"name":"测试账号","email":"your@email.com","password":"your_password"}]
-```
+本地手动签到时，参照 `.env.example` 配置 `XINGCHI_ACCOUNTS`。[星驰配置说明](docs/xingchi.md)
 
 ### 安装 pre-commit 钩子
 
@@ -161,32 +152,7 @@ uv run pytest tests/ --cov=. --cov-report=html
 - 异步测试使用 `pytest-asyncio`
 - 尽可能使用 mock 避免实际网络请求
 
-**示例:**
-
-```python
-import pytest
-from unittest.mock import patch
-
-
-def test_parse_cookies():
-	from checkin import parse_cookies
-
-	# 测试字典格式
-	cookies = {'session': 'abc123'}
-	result = parse_cookies(cookies)
-	assert result == {'session': 'abc123'}
-
-	# 测试字符串格式
-	cookies_str = 'session=abc123; user=test'
-	result = parse_cookies(cookies_str)
-	assert result == {'session': 'abc123', 'user': 'test'}
-
-
-@pytest.mark.asyncio
-async def test_check_in_account():
-	# 异步测试示例
-	pass
-```
+测试示例涵盖领取状态回读、会话续期和请求异常。[星驰测试](tests/test_xingchi.py)
 
 ## 🚀 提交 Pull Request
 
@@ -279,7 +245,7 @@ PR 会自动更新，无需创建新的 PR。
 
 如果你有任何问题：
 
-- 查看现有的 [Issues](https://github.com/millylee/anyrouter-check-in/issues)
+- 查看当前仓库的 [Issues](https://github.com/cosmosouo/APIauto-checkin/issues)
 - 创建新的 Issue 描述你的问题
 - 在 PR 中 @维护者 寻求帮助
 

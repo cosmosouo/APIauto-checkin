@@ -1,6 +1,6 @@
 # 星驰专用模块
 
-星驰网页为 `https://xingchiapi.com/`，实际请求固定发送到 `https://api.xingchiapi.com/api/v1`。本模块独立于原有 NewAPI/AnyRouter 流程，无需配置 `provider`、Session 或用户 ID。
+星驰网页为 `https://xingchiapi.com/`。签到模块使用网页面板令牌，请求 `https://api.xingchiapi.com/api/v1`。
 
 ## 1. 获取网页登录令牌
 
@@ -49,9 +49,9 @@ uv run python -c "from cryptography.fernet import Fernet; print(Fernet.generate_
 
 ## 3. 手动验证与通知
 
-打开 **Actions → AnyRouter 自动签到 → Run workflow**，保持 `validate_only` 不勾选。
+打开 **Actions → 星驰自动签到 → Run workflow**，保持 `validate_only` 不勾选。
 
-仅配置星驰时，原 `checkin` 任务自动跳过，运行“星驰专用签到”。同时配置 `ANYROUTER_ACCOUNTS` 时，两种任务都会运行，并分别使用现有的 Telegram、邮箱等通知配置。星驰不会要求安装或启动浏览器。
+“星驰专用签到”作业通过仓库中配置的 Telegram、邮箱等渠道发送结果。
 
 勾选 `validate_only` 只安装依赖并运行离线测试，不读取账号 Secrets、不续期、不发送签到请求或通知。部署测试通过不代表真实账号签到通过。
 

@@ -37,6 +37,6 @@ ignore:
 flags:
   unittests:
     paths:
-      - "checkin.py"
+      - "xingchi_checkin.py"
       - "utils/"
     carryforward: true

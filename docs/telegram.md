@@ -53,8 +53,6 @@ except Exception:
 1. 保存两个 Secret。
 2. 打开 Actions → **Telegram 通知测试** → Run workflow。
 3. 确认 Telegram 中收到“APIauto-checkin · 通知测试”。此任务不会运行任何站点的签到。
-4. 日常运行 **AnyRouter 自动签到** 后，通用账号汇总为一条通知，星驰单独发送一条。失败账号也会写进结果，即使余额没有变化也会推送。
+4. **星驰自动签到** 每次运行都会推送结果，包括领取成功、已领取和失败。
 
 常见错误：Token 错误或已撤销；Chat ID 填成机器人用户名；未给机器人发送 `/start`；机器人被屏蔽；群组或频道没有相应权限。
-
-星驰使用独立任务推送，其通知频率不受 `CHECKIN_NOTIFY_ALWAYS` 影响。通用模块在 GitHub Actions 中已启用每次推送；本地可通过 `.env` 中的 `CHECKIN_NOTIFY_ALWAYS=true` 开启同样行为。

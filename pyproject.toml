@@ -1,12 +1,11 @@
 [project]
 name = "anyrouter-check-in"
 version = "0.1.0"
-description = "Anyrouter or newapi system check in"
+description = "Xingchi automatic check-in"
 requires-python = ">=3.11"
 dependencies = [
   "httpx[http2]>=0.24.0",
   "cryptography>=46.0.0",
-  "cloakbrowser>=0.3.0",
   "python-dotenv>=1.0.0"
 ]
 
