@@ -78,6 +78,10 @@ jobs:
         bash -n scripts/setup_mihomo_proxy.sh scripts/stop_mihomo_proxy.sh
         uv run pytest tests/ --no-cov -q
 
+    - name: AgentRouter 公开接口诊断
+      if: ${{ inputs.provider == 'agentrouter' }}
+      run: uv run python -m utils.agentrouter
+
   checkin:
     needs: configuration
     if: ${{ needs.configuration.outputs.anyrouter == 'true' }}

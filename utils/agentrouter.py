@@ -1,8 +1,21 @@
+import re
+
 import httpx
+
+from utils.config import AGENTROUTER_DOMAIN
 
 
 class AgentRouterSessionError(RuntimeError):
 	"""AgentRouter did not confirm the requested session operation."""
+
+
+def _response_format(response: httpx.Response) -> str:
+	if response.headers.get('cf-mitigated', '').lower() == 'challenge':
+		return 'access challenge'
+	media_type = response.headers.get('content-type', '').partition(';')[0].strip().lower()
+	if media_type in {'application/json', 'text/html', 'text/plain', 'application/javascript', 'text/javascript'}:
+		return media_type
+	return 'other content' if response.content else 'empty response'
 
 
 def _request_success(client: httpx.Client, method: str, path: str, operation: str, **kwargs) -> dict:
@@ -15,7 +28,9 @@ def _request_success(client: httpx.Client, method: str, path: str, operation: st
 	try:
 		payload = response.json()
 	except ValueError as exc:
-		raise AgentRouterSessionError(f'{operation}: expected a JSON response') from exc
+		raise AgentRouterSessionError(
+			f'{operation}: expected JSON, received HTTP {response.status_code} {_response_format(response)}'
+		) from exc
 	if not isinstance(payload, dict) or payload.get('success') is not True:
 		raise AgentRouterSessionError(f'{operation}: server rejected the request')
 	return payload
@@ -48,3 +63,29 @@ def relogin_agentrouter(
 	if relogin_user_id != user_id:
 		raise AgentRouterSessionError('re-login: authenticated user changed')
 	return user_id, initial_reward, relogin_reward
+
+
+def probe_public_endpoints() -> None:
+	with httpx.Client(base_url=AGENTROUTER_DOMAIN, http2=True, trust_env=False, timeout=15.0) as client:
+		paths = ['/api/status', '/login']
+		for path in paths:
+			try:
+				response = client.get(path)
+			except httpx.RequestError as exc:
+				print(f'AgentRouter public {path}: {type(exc).__name__}')
+				continue
+			response_format = _response_format(response)
+			print(f'AgentRouter public {path}: HTTP {response.status_code} {response_format}')
+			if response_format == 'text/html':
+				markup = response.text[:65536]
+				title = re.search(r'<title[^>]*>([^<]{1,100})</title>', markup, re.I)
+				if title:
+					title_text = ' '.join(title.group(1).split())
+					print(f'Public page title: {title_text!r}')
+				entry = re.search(r'<script\b[^>]*\bsrc="(/assets/[\w.-]+\.js)"', markup, re.I)
+				if path == '/login' and entry:
+					paths.append(entry.group(1))
+
+
+if __name__ == '__main__':
+	probe_public_endpoints()
