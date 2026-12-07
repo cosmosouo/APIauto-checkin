@@ -1,4 +1,5 @@
 import re
+from html import unescape
 
 import httpx
 
@@ -82,6 +83,13 @@ def probe_public_endpoints() -> None:
 				if title:
 					title_text = ' '.join(title.group(1).split())
 					print(f'Public page title: {title_text!r}')
+				if path == '/api/status':
+					visible = re.sub(r'<(script|style)\b[^>]*>.*?</\1\s*>', '', markup, flags=re.I | re.S)
+					visible = ' '.join(unescape(re.sub(r'<[^>]+>', ' ', visible)).split())
+					scripts = len(re.findall(r'<script\b', markup, re.I))
+					print(
+						f'Public status HTML: {len(response.content)} bytes, {scripts} scripts, text={visible[:160]!r}'
+					)
 				entry = re.search(r'<script\b[^>]*\bsrc="(/assets/[\w.-]+\.js)"', markup, re.I)
 				if path == '/login' and entry:
 					paths.append(entry.group(1))
