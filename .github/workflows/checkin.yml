@@ -14,6 +14,11 @@ on:
         required: false
         default: false
         type: boolean
+      provider:
+        description: 仅运行指定 provider（如 agentrouter），留空运行全部
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
@@ -37,7 +42,7 @@ jobs:
       id: accounts
       env:
         ANYROUTER_ACCOUNTS: ${{ secrets.ANYROUTER_ACCOUNTS }}
-        XINGCHI_ACCOUNTS: ${{ secrets.XINGCHI_ACCOUNTS }}
+        XINGCHI_ACCOUNTS: ${{ (github.event_name != 'workflow_dispatch' || inputs.provider == '') && secrets.XINGCHI_ACCOUNTS || '' }}
       run: |
         anyrouter=false
         xingchi=false
@@ -82,6 +87,7 @@ jobs:
       PYTHONIOENCODING: utf-8
       PYTHONUNBUFFERED: 1
       CHECKIN_NOTIFY_ALWAYS: true
+      CHECKIN_PROVIDER: ${{ inputs.provider || '' }}
       DEBUG_MODE: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.debug == 'true' && 'true' || 'false' }}
     steps:
     - uses: actions/checkout@v6
@@ -111,12 +117,14 @@ jobs:
         echo "✅ 环境初始化完成"
 
     - name: 安装系统依赖
+      if: ${{ env.CHECKIN_PROVIDER != 'agentrouter' }}
       run: |
         sudo apt-get update
         sudo apt-get install -y xvfb fonts-noto-color-emoji fonts-freefont-ttf fonts-unifont \
           fonts-ipafont-gothic fonts-wqy-zenhei fonts-tlwg-loma-otf
 
     - name: 缓存 CloakBrowser 二进制
+      if: ${{ env.CHECKIN_PROVIDER != 'agentrouter' }}
       uses: actions/cache@v5
       id: cloakbrowser-cache
       with:
@@ -126,11 +134,13 @@ jobs:
           ${{ runner.os }}-cloakbrowser-
 
     - name: 安装 CloakBrowser
+      if: ${{ env.CHECKIN_PROVIDER != 'agentrouter' }}
       run: |
         uv run python -m cloakbrowser install
         echo "✅ CloakBrowser 安装完成"
 
     - name: 恢复余额历史缓存
+      if: ${{ env.CHECKIN_PROVIDER == '' }}
       uses: actions/cache@v5
       with:
         path: balance_hash.txt
@@ -140,6 +150,7 @@ jobs:
           balance-hash-
 
     - name: 恢复浏览器 Profile 缓存
+      if: ${{ env.CHECKIN_PROVIDER != 'agentrouter' }}
       uses: actions/cache@v5
       with:
         path: .browser_profiles
@@ -148,6 +159,7 @@ jobs:
           browser-profiles-${{ runner.os }}-
 
     - name: 配置代理
+      if: ${{ env.CHECKIN_PROVIDER != 'agentrouter' }}
       env:
         PROXY_SUBSCRIPTION_URL: ${{ secrets.PROXY_SUBSCRIPTION_URL }}
         PROXY_TEST_URL: https://www.google.com/generate_204
@@ -156,7 +168,8 @@ jobs:
       run: bash scripts/setup_mihomo_proxy.sh
 
     - name: AgentRouter 直连
-      run: echo "[INFO] AgentRouter 使用 https://ps.air-outer.com 直连，无需代理订阅。"
+      if: ${{ env.CHECKIN_PROVIDER == '' || env.CHECKIN_PROVIDER == 'agentrouter' }}
+      run: echo "[INFO] AgentRouter 使用 https://ps.air-outer.com 直连，执行退出和重新登录。"
 
     - name: 执行签到
       env:
@@ -184,10 +197,14 @@ jobs:
         BARK_KEY: ${{ secrets.BARK_KEY }}
         BARK_SERVER: ${{ secrets.BARK_SERVER }}
       run: |
-        xvfb-run -a --server-args="-screen 0 1920x1080x24" uv run checkin.py
+        if [ "$CHECKIN_PROVIDER" = agentrouter ]; then
+          uv run checkin.py
+        else
+          xvfb-run -a --server-args="-screen 0 1920x1080x24" uv run checkin.py
+        fi
 
     - name: 上传调试截图
-      if: always() && env.DEBUG_MODE == 'true'
+      if: always() && env.DEBUG_MODE == 'true' && env.CHECKIN_PROVIDER != 'agentrouter'
       env:
         HTTP_PROXY: ''
         HTTPS_PROXY: ''
@@ -200,7 +217,7 @@ jobs:
         retention-days: 14
 
     - name: 停止代理
-      if: always()
+      if: always() && env.CHECKIN_PROVIDER != 'agentrouter'
       run: bash scripts/stop_mihomo_proxy.sh
 
     - name: 执行结果

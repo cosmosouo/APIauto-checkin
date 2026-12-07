@@ -267,8 +267,8 @@
 - `agentrouter`：
   - `domain: "https://ps.air-outer.com"`（直连地址）
   - `bypass_method: null`（不额外启动 WAF Cookie 浏览器）
-  - `sign_in_path: null`（查询用户信息时自动签到）
-  - `use_proxy: false`（浏览器登录与接口请求均直连）
+  - `sign_in_path: null`（通过退出后重新登录激活签到）
+  - `use_proxy: false`（登录、退出和用户信息接口均直连）
 
 **重要提示**：
 
@@ -277,7 +277,7 @@
 
 ## AgentRouter 直连配置
 
-AgentRouter 已切换为 [https://ps.air-outer.com](https://ps.air-outer.com)。浏览器登录和 `/api/user/self` 请求均直连，无需代理订阅。
+AgentRouter 从 [https://ps.air-outer.com](https://ps.air-outer.com) 直连登录、退出后重新登录。到账状态取自站点登录响应的 `checked_in` 字段。
 
 在仓库 Secret `ANYROUTER_ACCOUNTS` 中保留 `"provider": "agentrouter"`，使用该站点的账号密码：
 
@@ -292,13 +292,11 @@ AgentRouter 已切换为 [https://ps.air-outer.com](https://ps.air-outer.com)。
 ]
 ```
 
-已有账号无需重新保存。旧 `PROVIDERS` 中 AgentRouter 的域名、代理和 WAF Cookie 设置会自动迁移为上述直连方式，其他平台配置仍按原值加载。账号密码登录后自动获取当前站点的 session 和用户 ID；手动 Cookie 模式需使用新地址对应的有效会话。
-
-工作流不再读取 `AGENTROUTER_PROXY_SUBSCRIPTION_URL`、不启动 AgentRouter 专用代理。旧 `AGENTROUTER_PROXY_ENABLED` 开关不影响新的直连登录。打开 Actions -> AnyRouter 自动签到 -> Run workflow，保持“仅验证部署”未勾选，在“执行签到”中查看结果。完整说明见 [AgentRouter 直连说明](docs/agentrouter-proxy.md)。
+每次运行通过账号密码取得会话。若要单独测试，在 **Actions → AnyRouter 自动签到 → Run workflow** 的 `provider` 中填写 `agentrouter`，保持“仅验证部署”未勾选。完整说明见 [AgentRouter 直连说明](docs/agentrouter-proxy.md)。
 
 ### 其他平台的可选代理
 
-`PROXY_SUBSCRIPTION_URL` / `CHECKIN_PROXY_URL` 仍供其他显式配置 `use_proxy: true` 的平台使用，默认端口为 `7890`；它们不会替代 AgentRouter 的独立代理。
+`PROXY_SUBSCRIPTION_URL` / `CHECKIN_PROXY_URL` 供显式配置 `use_proxy: true` 的平台使用，默认端口为 `7890`。
 
 ## 开启通知
 

@@ -19,6 +19,7 @@ import httpx
 from cloakbrowser import launch_async
 from dotenv import load_dotenv
 
+from utils.agentrouter import AgentRouterSessionError, relogin_agentrouter
 from utils.browser import (
 	BrowserLoginResult,
 	has_session_cookie,
@@ -33,7 +34,7 @@ from utils.browser import (
 	verify_browser_login,
 	wait_for_waf_ready,
 )
-from utils.config import AccountConfig, AppConfig, load_accounts_config
+from utils.config import AccountConfig, AppConfig, ProviderConfig, load_accounts_config
 from utils.debug import debug_print, is_debug_enabled
 from utils.notify import notify
 from utils.proxy import ProxyConfigurationError, get_playwright_proxy, get_proxy_server
@@ -362,6 +363,48 @@ def format_check_in_notification(detail: dict) -> str:
 	return '\n'.join(lines)
 
 
+def run_agentrouter_check_in(account: AccountConfig, account_name: str, provider_config: ProviderConfig):
+	if not account.email or not account.password:
+		print(f'[FAILED] {account_name}: AgentRouter re-login requires email and password in ANYROUTER_ACCOUNTS')
+		return False, None, None
+
+	domain = provider_config.domain
+	try:
+		with httpx.Client(
+			base_url=domain,
+			http2=True,
+			timeout=30.0,
+			trust_env=False,
+			headers={'Accept': 'application/json', 'Origin': domain, 'Referer': f'{domain}/login'},
+		) as client:
+			user_id, initial_reward, relogin_reward = relogin_agentrouter(
+				client, account.email, account.password, provider_config.api_user_key
+			)
+			print(f'[INFO] {account_name}: AgentRouter login, logout, and re-login accepted')
+			print(
+				f'[INFO] {account_name}: AgentRouter reward flags: initial={initial_reward}, re-login={relogin_reward}'
+			)
+			info = get_user_info(
+				client, {provider_config.api_user_key: user_id}, f'{domain}{provider_config.user_info_path}'
+			)
+	except AgentRouterSessionError as exc:
+		print(f'[FAILED] {account_name}: AgentRouter {exc}')
+		return False, None, None
+
+	if not info['success']:
+		print(f'[FAILED] {account_name}: AgentRouter re-login verification failed: {info["error"]}')
+		return False, None, info
+
+	reward_status = (
+		'AgentRouter 服务器确认发放签到额度'
+		if initial_reward or relogin_reward
+		else 'AgentRouter 已完成退出重登，服务器未报告新增额度'
+	)
+	print(f'[INFO] {account_name}: {reward_status}')
+	info['display'] = f'{info["display"]}\n{reward_status}'
+	return True, None, info
+
+
 async def check_in_account(account: AccountConfig, account_index: int, app_config: AppConfig):
 	"""为单个账号执行签到操作"""
 	account_name = account.get_display_name(account_index)
@@ -373,6 +416,9 @@ async def check_in_account(account: AccountConfig, account_index: int, app_confi
 		return False, None, None
 
 	print(f'[INFO] {account_name}: Using provider "{account.provider}" ({provider_config.domain})')
+
+	if account.provider == 'agentrouter':
+		return await asyncio.to_thread(run_agentrouter_check_in, account, account_name, provider_config)
 
 	try:
 		get_proxy_server(
@@ -519,7 +565,13 @@ async def main():
 		for provider_name, provider in sorted(app_config.providers.items()):
 			print(f'[INFO] Provider "{provider_name}": use_proxy={provider.use_proxy}')
 
+	provider_filter = os.getenv('CHECKIN_PROVIDER', '')
 	accounts = load_accounts_config()
+	if accounts and provider_filter:
+		accounts = [account for account in accounts if account.provider == provider_filter]
+		if not accounts:
+			print(f'[FAILED] No accounts match CHECKIN_PROVIDER={provider_filter!r}')
+			sys.exit(1)
 	if not accounts:
 		error_msg = '[FAILED] Unable to load account configuration, program exits'
 		print(error_msg)
@@ -528,7 +580,7 @@ async def main():
 
 	print(f'[INFO] Found {len(accounts)} account configurations')
 
-	last_balance_hash = load_balance_hash()
+	last_balance_hash = None if provider_filter else load_balance_hash()
 
 	success_count = 0
 	total_count = len(accounts)
@@ -626,7 +678,7 @@ async def main():
 				if account_key not in notified_account_keys:
 					notification_content.append(account_result)
 
-	if current_balance_hash:
+	if current_balance_hash and not provider_filter:
 		save_balance_hash(current_balance_hash)
 
 	if need_notify and notification_content:

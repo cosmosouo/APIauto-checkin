@@ -31,6 +31,7 @@ class ProviderConfig:
 	def __post_init__(self):
 		if self.name == 'agentrouter':
 			self.domain = AGENTROUTER_DOMAIN
+			self.sign_in_path = None
 			self.use_proxy = False
 			self.proxy_env = 'AGENTROUTER_PROXY_URL'
 			self.require_proxy = False
@@ -112,7 +113,7 @@ class AppConfig:
 				name='agentrouter',
 				domain=AGENTROUTER_DOMAIN,
 				login_path='/login',
-				sign_in_path=None,  # 无需签到接口，查询用户信息时自动完成签到
+				sign_in_path=None,
 				user_info_path='/api/user/self',
 				api_user_key='new-api-user',
 				use_proxy=False,

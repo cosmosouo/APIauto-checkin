@@ -17,6 +17,7 @@ def notification_run(monkeypatch):
 	monkeypatch.setenv('GITHUB_REPOSITORY', 'owner/checkin')
 	monkeypatch.setenv('GITHUB_RUN_ID', '12345')
 	monkeypatch.delenv('PROVIDERS', raising=False)
+	monkeypatch.delenv('CHECKIN_PROVIDER', raising=False)
 	sent = MagicMock()
 	monkeypatch.setattr(checkin.notify, 'push_message', sent)
 	monkeypatch.setattr(checkin, 'save_balance_hash', MagicMock())
@@ -85,6 +86,27 @@ async def test_successful_account_without_before_balance_is_included(notificatio
 	message = sent.call_args.args[1]
 	assert '[SUCCESS] test-0' in message
 	assert 'Balance: $10.0' in message
+
+
+@pytest.mark.asyncio
+async def test_targeted_provider_runs_alone_without_touching_shared_balance(monkeypatch, notification_run):
+	_, sent = notification_run
+	monkeypatch.setenv('CHECKIN_PROVIDER', 'agentrouter')
+	target = AccountConfig(cookies=None, provider='agentrouter', name='AgentRouter')
+	other = AccountConfig(cookies=None, provider='star131479', name='131479')
+	monkeypatch.setattr(checkin, 'load_accounts_config', lambda: [other, target])
+	balance_cache = MagicMock()
+	monkeypatch.setattr(checkin, 'load_balance_hash', balance_cache)
+	signin = AsyncMock(return_value=(True, None, user_info()))
+	monkeypatch.setattr(checkin, 'check_in_account', signin)
+	with pytest.raises(SystemExit) as stopped:
+		await checkin.main()
+	assert stopped.value.code == 0
+	signin.assert_awaited_once()
+	assert signin.call_args.args[0] is target
+	balance_cache.assert_not_called()
+	checkin.save_balance_hash.assert_not_called()
+	assert 'Success: 1/1' in sent.call_args.args[1]
 
 
 @pytest.mark.asyncio
