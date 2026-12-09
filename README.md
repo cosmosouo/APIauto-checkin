@@ -1,6 +1,6 @@
 # APIauto-checkin
 
-星驰和 AgentRouter 自动签到，支持多账号和 Telegram 通知。
+星驰自动签到，支持多账号和 Telegram 通知。
 
 ## 星驰 GitHub Actions
 
@@ -9,10 +9,6 @@
 3. 在 **Actions → 星驰自动签到 → Run workflow** 手动运行。勾选 `validate_only` 可仅运行离线测试。[查看签到工作流](https://github.com/cosmosouo/APIauto-checkin/actions/workflows/checkin.yml)
 
 星驰按北京时间每天 **00:00** 和 **12:00** 调度。仓库变量 `CHECKIN_SCHEDULE_ENABLED` 设为 `true` 启用定时运行，设为 `false` 暂停。
-
-## AgentRouter
-
-在 **Actions → AgentRouter 自动签到** 可单独验证或运行 AgentRouter。账号配置、连接诊断和定时开关见部署说明。[AgentRouter 配置说明](docs/agentrouter.md)
 
 ## 本地运行星驰
 
