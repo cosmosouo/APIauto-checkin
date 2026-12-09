@@ -1,0 +1,77 @@
+name: 多平台自动签到（AgentRouter、New API、One API）
+on:
+  schedule:
+    - cron: '0 4,16 * * *'
+  workflow_dispatch:
+    inputs:
+      validate_only:
+        description: 验证部署（离线测试及公开接口诊断）
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agentrouter-signin
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.validate_only }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@v6
+      with:
+        persist-credentials: false
+
+    - uses: actions/setup-python@v6
+      with:
+        python-version: '3.11'
+
+    - uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b
+
+    - name: 安装依赖
+      run: uv sync --dev --frozen
+
+    - name: 验证多平台部署
+      run: uv run --frozen pytest tests/test_agentrouter_signin.py tests/test_platform_checkin.py --no-cov -q
+
+    - name: 诊断 AgentRouter 公开接口
+      continue-on-error: true
+      run: uv run python agentrouter_signin.py --diagnose
+
+  signin:
+    name: 多平台多账号签到
+    if: >-
+      ${{ (github.event_name == 'workflow_dispatch' && !inputs.validate_only) ||
+          (github.event_name == 'schedule' && vars.MULTI_CHECKIN_SCHEDULE_ENABLED != 'false') }}
+    runs-on: ${{ vars.MULTI_CHECKIN_RUNNER_LABEL || 'ubuntu-latest' }}
+    timeout-minutes: 45
+    env:
+      PYTHONIOENCODING: utf-8
+    steps:
+    - uses: actions/checkout@v6
+      with:
+        persist-credentials: false
+
+    - uses: actions/setup-python@v6
+      with:
+        python-version: '3.11'
+
+    - uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b
+
+    - name: 安装依赖
+      run: uv sync --frozen
+
+    - name: 执行已配置的账号
+      env:
+        AGENTROUTER_ACCOUNTS: ${{ secrets.AGENTROUTER_ACCOUNTS }}
+        ANYROUTER_ACCOUNTS: ${{ secrets.ANYROUTER_ACCOUNTS }}
+        PROVIDERS: ${{ secrets.PROVIDERS }}
+        AGENTROUTER_SCHEDULE_ENABLED: ${{ vars.AGENTROUTER_SCHEDULE_ENABLED }}
+        TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      run: uv run --frozen python platform_checkin.py ${{ github.event_name == 'schedule' && '--scheduled' || '' }}

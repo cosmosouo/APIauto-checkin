@@ -1,6 +1,6 @@
 # APIauto-checkin
 
-星驰自动签到，支持多账号和 Telegram 通知。
+星驰、AgentRouter、AnyRouter 和提供签到接口的 New API、One API 站点自动签到，支持每站多个账号和 Telegram 汇总通知。
 
 ## 星驰 GitHub Actions
 
@@ -9,6 +9,10 @@
 3. 在 **Actions → 星驰自动签到 → Run workflow** 手动运行。勾选 `validate_only` 可仅运行离线测试。[查看签到工作流](https://github.com/cosmosouo/APIauto-checkin/actions/workflows/checkin.yml)
 
 星驰按北京时间每天 **00:00** 和 **12:00** 调度。仓库变量 `CHECKIN_SCHEDULE_ENABLED` 设为 `true` 启用定时运行，设为 `false` 暂停。
+
+## AgentRouter、New API 和 One API
+
+在 **Settings → Secrets and variables → Actions → Secrets** 填写 `ANYROUTER_ACCOUNTS`。自定义站点另填 `PROVIDERS`，原有 `AGENTROUTER_ACCOUNTS` 可以继续使用。在 **Actions → 多平台自动签到 → Run workflow** 勾选 `validate_only` 可验证部署，取消勾选会执行账号任务。定时按北京时间每天 00:00 和 12:00 调度。[多平台配置与示例](docs/platforms.md) · [AgentRouter 域名与账号](docs/agentrouter.md)
 
 ## 本地运行星驰
 
