@@ -85,7 +85,8 @@ def test_access_challenge_stops_before_parsing_accounts_or_logging_in(monkeypatc
 	monkeypatch.setattr(agentrouter, 'create_client', lambda: client_for(respond))
 	assert agentrouter.main(['--no-notify']) == 1
 	assert requests == [('GET', '/api/status')]
-	assert '站点访问校验' in capsys.readouterr().out
+	output = capsys.readouterr().out
+	assert '站点访问校验' in output and 'https://ps.air-outer.com' in output
 	parse.assert_not_called()
 
 

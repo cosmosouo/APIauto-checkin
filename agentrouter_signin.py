@@ -134,7 +134,8 @@ def main(argv=None) -> int:
 	if not args.diagnose:
 		load_dotenv()
 
-	lines = ['AgentRouter 签到']
+	operation = '公开接口诊断' if args.diagnose else '签到'
+	lines = [f'AgentRouter {operation}（{SITE_ORIGIN}）']
 	failed = False
 	try:
 		with create_client() as public_client:

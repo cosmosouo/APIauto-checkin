@@ -8,9 +8,9 @@
 | --- | --- | --- |
 | `anyrouter`（省略时的默认值） | `https://anyrouter.top` | 查询 New API 当日签到状态，尚未签到时提交一次 |
 | `agentrouter` | `https://ps.air-outer.com` | 原有账号密码流程登录、退出、重登并核对账号。面板令牌或 session 读取已认证账号资料 |
-| `agentrouter-org` | `https://agentrouter.org` | 使用这个域名签发的凭据读取账号资料，站点决定访问奖励 |
+| `agentrouter-org` | `https://agentrouter.org` | 需要代理，当前工作流跳过此域名的账号并提示原因 |
 
-AgentRouter 的资料请求可以确认账号访问。新增额度以站点的入账记录为准。站点要求交互验证时，该账号会报告失败，其余账号继续运行。
+请在 `ps.air-outer.com` 确认能登录后，为 `agentrouter` 填写该站点的凭据。`agentrouter-org` 的账号可以留在原条目中。工作流会在发出请求前跳过需要代理的域名，继续处理其他账号，并将本次运行标记为失败。资料请求可以确认账号访问，新增额度以站点的入账记录为准。[AgentRouter 账号配置](agentrouter.md)
 
 ## 账号 Secret
 
@@ -20,7 +20,7 @@ AgentRouter 的资料请求可以确认账号访问。新增额度以站点的�
 [
   {"provider":"anyrouter","name":"主号","token":"该站点的面板个人访问令牌"},
   {"provider":"anyrouter","name":"副号","cookies":{"session":"该账号的面板会话"},"api_user":"12345"},
-  {"provider":"agentrouter","name":"AgentRouter","username":"网页登录名","password":"网页登录密码"},
+  {"provider":"agentrouter","name":"AgentRouter","username":"ps.air-outer.com 登录名","password":"该站点的登录密码"},
   {"provider":"my-newapi","name":"自建站","token":"自建站的面板个人访问令牌"},
   {"provider":"my-oneapi","name":"每日签到","session":"该账号的面板会话","api_user":"123"}
 ]

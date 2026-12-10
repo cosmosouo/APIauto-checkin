@@ -12,7 +12,9 @@
 
 ## AgentRouter、New API 和 One API
 
-在 **Settings → Secrets and variables → Actions → Secrets** 填写 `ANYROUTER_ACCOUNTS`。自定义站点另填 `PROVIDERS`，原有 `AGENTROUTER_ACCOUNTS` 可以继续使用。在 **Actions → 多平台自动签到 → Run workflow** 勾选 `validate_only` 可验证部署，取消勾选会执行账号任务。定时按北京时间每天 00:00 和 12:00 调度。[多平台配置与示例](docs/platforms.md) · [AgentRouter 域名与账号](docs/agentrouter.md)
+AgentRouter 直连 `https://ps.air-outer.com`。在 **Settings → Secrets and variables → Actions → Secrets** 中，将该站点的账号填写到 `AGENTROUTER_ACCOUNTS`，或在 `ANYROUTER_ACCOUNTS` 中为该账号指定 `"provider":"agentrouter"`。`agentrouter-org` 对应需要代理的 `agentrouter.org`，当前工作流会跳过该站点。其他自定义站点通过 `PROVIDERS` 配置。[多平台配置与示例](docs/platforms.md) · [AgentRouter 账号配置](docs/agentrouter.md)
+
+在 **Actions → 多平台自动签到 → Run workflow** 勾选 `validate_only` 可运行离线测试和公开接口诊断，取消勾选会执行账号任务。定时按北京时间每天 00:00 和 12:00 调度。
 
 ## 本地运行星驰
 

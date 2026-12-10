@@ -15,10 +15,11 @@ import agentrouter_signin as agentrouter
 from utils.newapi import execute_new_api_checkin
 
 NEW_PATH = '/api/user/checkin'
+AGENTROUTER_ORG_HOST = 'agentrouter.org'
 BUILTINS = {
 	'anyrouter': {'domain': 'https://anyrouter.top', 'kind': 'newapi'},
 	'agentrouter': {'domain': agentrouter.SITE_ORIGIN, 'kind': 'profile'},
-	'agentrouter-org': {'domain': 'https://agentrouter.org', 'kind': 'profile'},
+	'agentrouter-org': {'domain': f'https://{AGENTROUTER_ORG_HOST}', 'kind': 'profile'},
 }
 
 
@@ -68,7 +69,7 @@ def provider_for(name, definitions):
 		raise CheckinError('站点需要无内嵌凭据的 HTTPS 地址。')
 	domain = domain.rstrip('/')
 	if name in BUILTINS and domain != BUILTINS[name]['domain']:
-		raise CheckinError('更换内置站点域名时请使用新的 provider 名称，并把相应账号指向它。')
+		raise CheckinError(f'{name} 固定使用 {BUILTINS[name]["domain"]}。请移除该域名覆盖并使用对应站点的凭据。')
 	path = cfg.get('sign_in_path', NEW_PATH)
 	kind = cfg.get('kind', 'profile' if path is None else 'newapi' if path == NEW_PATH else 'oneapi')
 	if kind not in ('newapi', 'oneapi', 'profile'):
@@ -278,6 +279,10 @@ def run_accounts(*, scheduled=False, transport=None):
 					and os.getenv('AGENTROUTER_SCHEDULE_ENABLED', '').lower() == 'false'
 				):
 					lines.append(f'[跳过] {label}：该站点已暂停定时运行。')
+					continue
+				if httpx.URL(site.domain).host.rstrip('.') == AGENTROUTER_ORG_HOST:
+					lines.append(f'[跳过] {label}：{AGENTROUTER_ORG_HOST} 需要代理，当前工作流仅支持直连。')
+					failed = True
 					continue
 				auth = credentials(row)
 				display = row.get('name')

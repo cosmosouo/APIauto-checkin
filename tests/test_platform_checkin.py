@@ -136,12 +136,16 @@ def test_fork_requires_a_business_result(monkeypatch, payload, success):
 	assert failed is not success
 
 
-def test_password_api_login_and_profile_on_reference_origin(monkeypatch):
-	config(monkeypatch, [{'provider': 'agentrouter-org', 'email': 'a@example.com', 'password': 'pw'}])
+def test_password_api_login_and_profile_on_custom_origin(monkeypatch):
+	config(
+		monkeypatch,
+		[{'provider': 'panel', 'email': 'a@example.com', 'password': 'pw'}],
+		{'panel': {'domain': 'https://panel.example', 'kind': 'profile'}},
+	)
 	calls = []
 
 	def handle(request):
-		assert request.url.host == 'agentrouter.org'
+		assert request.url.host == 'panel.example'
 		calls.append(request.url.path)
 		if request.method == 'POST':
 			assert json.loads(request.content) == {'username': 'a@example.com', 'password': 'pw'}
@@ -204,18 +208,68 @@ def test_invalid_site_isolated_from_following_accounts(monkeypatch, override):
 	assert 'SECRET' not in str(lines)
 
 
-def test_existing_credentials_do_not_follow_domain_overrides(monkeypatch):
+@pytest.mark.parametrize(
+	('provider', 'other_domain'),
+	[('agentrouter', 'https://agentrouter.org'), ('agentrouter-org', 'https://ps.air-outer.com')],
+)
+def test_existing_credentials_do_not_follow_domain_overrides(monkeypatch, provider, other_domain):
 	config(
 		monkeypatch,
-		[{'provider': 'agentrouter', 'token': 'hidden'}],
-		{'agentrouter': {'domain': 'https://different.example'}},
+		[{'provider': provider, 'token': 'hidden'}],
+		{provider: {'domain': other_domain}},
 	)
 	_, failed = app.run_accounts(transport=httpx.MockTransport(lambda req: pytest.fail('unexpected request')))
 	assert failed
 
 
-def test_scheduled_agent_switch_and_manual_run(monkeypatch):
-	config(monkeypatch, [{'provider': 'agentrouter-org', 'token': 'a'}, {'token': 'b'}])
+@pytest.mark.parametrize(
+	('provider', 'auth', 'providers'),
+	[
+		('agentrouter-org', {'token': 'org-secret'}, {}),
+		('agentrouter-org', {'session': 'org-secret'}, {}),
+		(
+			'panel',
+			{'username': 'user', 'password': 'org-secret'},
+			{'panel': {'domain': 'https://AgentRouter.ORG.:443/panel'}},
+		),
+	],
+)
+def test_proxy_required_domain_is_skipped_before_sending_credentials(monkeypatch, provider, auth, providers):
+	blocked = {'provider': provider, **auth}
+	active = {'provider': 'agentrouter', 'session': 'direct-session', 'api_user': '7'}
+	config(monkeypatch, [blocked, active], providers)
+	calls = []
+
+	def handle(request):
+		calls.append((request.method, str(request.url)))
+		assert request.headers['cookie'] == 'session=direct-session' and 'authorization' not in request.headers
+		return ok({'id': 7})
+
+	lines, failed = app.run_accounts(transport=httpx.MockTransport(handle))
+	assert calls == [('GET', 'https://ps.air-outer.com/api/user/self')]
+	assert failed and len(lines) == 2 and lines[0].startswith('[跳过]') and lines[1].startswith('[完成]')
+	assert 'agentrouter.org 需要代理' in lines[0] and 'org-secret' not in str(lines)
+
+
+def test_direct_agentrouter_does_not_follow_login_redirect(monkeypatch):
+	config(monkeypatch, [{'provider': 'agentrouter', 'token': 'direct-token'}])
+	calls = []
+
+	def handle(request):
+		calls.append(str(request.url))
+		assert request.headers['authorization'] == 'Bearer direct-token'
+		return httpx.Response(302, headers={'Location': 'https://elsewhere.example/login'})
+
+	lines, failed = app.run_accounts(transport=httpx.MockTransport(handle))
+	assert failed and 'HTTP 302' in lines[0] and calls == ['https://ps.air-outer.com/api/user/self']
+
+
+@pytest.mark.parametrize(
+	('provider', 'manual_hosts'),
+	[('agentrouter', ['ps.air-outer.com', 'anyrouter.top']), ('agentrouter-org', ['anyrouter.top'])],
+)
+def test_scheduled_agent_switch_and_manual_run(monkeypatch, provider, manual_hosts):
+	config(monkeypatch, [{'provider': provider, 'token': 'a'}, {'token': 'b'}])
 	monkeypatch.setenv('AGENTROUTER_SCHEDULE_ENABLED', 'false')
 	calls = []
 
@@ -226,7 +280,8 @@ def test_scheduled_agent_switch_and_manual_run(monkeypatch):
 	transport = httpx.MockTransport(handle)
 	assert not app.run_accounts(scheduled=True, transport=transport)[1] and calls == ['anyrouter.top']
 	calls.clear()
-	assert not app.run_accounts(transport=transport)[1] and calls == ['agentrouter.org', 'anyrouter.top']
+	_, failed = app.run_accounts(transport=transport)
+	assert calls == manual_hosts and failed == (provider == 'agentrouter-org')
 
 
 def test_empty_configuration_and_cli_failure(monkeypatch, capsys):
