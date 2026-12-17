@@ -48,7 +48,7 @@ def _diagnose_public() -> None:
 					client.cookies.update(cookies)
 					response = client.get(domain + path, headers={'Accept': 'application/json'})
 				media = response.headers.get('content-type', '').split(';', 1)[0].strip().lower()
-			snippet = response.text[:200].replace('\n', ' ').strip()
+			snippet = response.text[:3000].replace('\n', ' ').strip()
 			detail = ''
 			if 'json' in media:
 				try:
