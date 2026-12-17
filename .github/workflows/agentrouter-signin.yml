@@ -11,7 +11,7 @@ on:
         default: true
         type: boolean
       diagnose_waf:
-        description: 仅诊断 WAF Cookie 获取（会安装可选 CloakBrowser，不执行账号签到）
+        description: 仅诊断 WAF Cookie 获取（优先使用内置 HTTP 求解，不执行账号签到）
         required: false
         default: false
         type: boolean
@@ -93,10 +93,27 @@ jobs:
           ${{ runner.os }}-uv-waf-
           ${{ runner.os }}-uv-
 
-    - name: 安装 WAF 可选依赖
-      run: uv sync --frozen --extra waf
+    - name: 检查 CloakBrowser 许可证
+      id: waf-license
+      env:
+        CLOAKBROWSER_LICENSE_KEY: ${{ secrets.CLOAKBROWSER_LICENSE_KEY }}
+      run: |
+        if [ -n "${CLOAKBROWSER_LICENSE_KEY}" ]; then
+          echo "has_license=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "has_license=false" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: 安装依赖
+      run: |
+        if [ "${{ steps.waf-license.outputs.has_license }}" = "true" ]; then
+          uv sync --frozen --extra waf
+        else
+          uv sync --frozen
+        fi
 
     - name: 缓存 CloakBrowser 二进制
+      if: steps.waf-license.outputs.has_license == 'true'
       uses: actions/cache@v5
       with:
         path: ~/.cloakbrowser
@@ -105,10 +122,20 @@ jobs:
           ${{ runner.os }}-cloakbrowser-
 
     - name: 安装 CloakBrowser
+      if: steps.waf-license.outputs.has_license == 'true'
+      env:
+        CLOAKBROWSER_LICENSE_KEY: ${{ secrets.CLOAKBROWSER_LICENSE_KEY }}
       run: uv run --frozen --extra waf python -m cloakbrowser install
 
     - name: 诊断 WAF Cookie 获取
-      run: uv run --frozen --extra waf python scripts/diagnose_sites.py --waf
+      env:
+        CLOAKBROWSER_LICENSE_KEY: ${{ secrets.CLOAKBROWSER_LICENSE_KEY }}
+      run: |
+        if [ "${{ steps.waf-license.outputs.has_license }}" = "true" ]; then
+          uv run --frozen --extra waf python -m scripts.diagnose_sites --waf
+        else
+          uv run --frozen python -m scripts.diagnose_sites --waf
+        fi
 
   signin:
     name: 多平台多账号签到
@@ -138,13 +165,14 @@ jobs:
       env:
         WAF_BYPASS_ENABLED: ${{ vars.WAF_BYPASS_ENABLED }}
         PROVIDERS: ${{ secrets.PROVIDERS }}
+        CLOAKBROWSER_LICENSE_KEY: ${{ secrets.CLOAKBROWSER_LICENSE_KEY }}
       run: |
-        NEEDS_WAF="$(python3 - <<'PY'
+        RESULT="$(python3 - <<'PY'
         import json
         import os
 
-        enabled = os.getenv('WAF_BYPASS_ENABLED', '').strip().lower() in {'1', 'true', 'yes', 'on'}
-        if not enabled:
+        requested = os.getenv('WAF_BYPASS_ENABLED', '').strip().lower() in {'1', 'true', 'yes', 'on'}
+        if not requested:
             raw = os.getenv('PROVIDERS', '').strip()
             if raw:
                 try:
@@ -152,35 +180,47 @@ jobs:
                 except ValueError:
                     data = {}
                 if isinstance(data, dict):
-                    enabled = any(
+                    requested = any(
                         isinstance(cfg, dict) and cfg.get('bypass_method') == 'waf_cookies'
                         for cfg in data.values()
                     )
-        print('true' if enabled else 'false')
+        has_license = bool(os.getenv('CLOAKBROWSER_LICENSE_KEY', '').strip())
+        print(f"requested={'true' if requested else 'false'}")
+        print(f"needs_browser={'true' if requested and has_license else 'false'}")
+        print(f"has_license={'true' if has_license else 'false'}")
         PY
         )"
-        echo "needs_waf=${NEEDS_WAF}" >> "$GITHUB_OUTPUT"
-        echo "[INFO] Optional WAF browser required: ${NEEDS_WAF}"
+        echo "${RESULT}" >> "$GITHUB_OUTPUT"
+        echo "${RESULT}"
+        if grep -q '^requested=true$' <<< "${RESULT}"; then
+          if grep -q '^needs_browser=true$' <<< "${RESULT}"; then
+            echo "[INFO] WAF bypass requested; CloakBrowser fallback will be installed."
+          else
+            echo "[INFO] WAF bypass requested; using built-in HTTP acw_sc__v2 solver (no CloakBrowser license configured)."
+          fi
+        else
+          echo "[INFO] WAF bypass not requested."
+        fi
 
     - name: 缓存 UV 依赖
       uses: actions/cache@v5
       with:
         path: ~/.cache/uv
-        key: ${{ runner.os }}-uv-${{ steps.waf-check.outputs.needs_waf == 'true' && 'waf-' || '' }}${{ hashFiles('pyproject.toml', 'uv.lock') }}
+        key: ${{ runner.os }}-uv-${{ steps.waf-check.outputs.needs_browser == 'true' && 'waf-' || '' }}${{ hashFiles('pyproject.toml', 'uv.lock') }}
         restore-keys: |
-          ${{ runner.os }}-uv-${{ steps.waf-check.outputs.needs_waf == 'true' && 'waf-' || '' }}
+          ${{ runner.os }}-uv-${{ steps.waf-check.outputs.needs_browser == 'true' && 'waf-' || '' }}
           ${{ runner.os }}-uv-
 
     - name: 安装依赖
       run: |
-        if [ "${{ steps.waf-check.outputs.needs_waf }}" = "true" ]; then
+        if [ "${{ steps.waf-check.outputs.needs_browser }}" = "true" ]; then
           uv sync --frozen --extra waf
         else
           uv sync --frozen
         fi
 
     - name: 缓存 CloakBrowser 二进制
-      if: steps.waf-check.outputs.needs_waf == 'true'
+      if: steps.waf-check.outputs.needs_browser == 'true'
       uses: actions/cache@v5
       with:
         path: ~/.cloakbrowser
@@ -189,7 +229,9 @@ jobs:
           ${{ runner.os }}-cloakbrowser-
 
     - name: 安装 CloakBrowser（按需）
-      if: steps.waf-check.outputs.needs_waf == 'true'
+      if: steps.waf-check.outputs.needs_browser == 'true'
+      env:
+        CLOAKBROWSER_LICENSE_KEY: ${{ secrets.CLOAKBROWSER_LICENSE_KEY }}
       run: uv run --frozen --extra waf python -m cloakbrowser install
 
     - name: 配置代理
@@ -214,6 +256,7 @@ jobs:
         PROVIDERS: ${{ secrets.PROVIDERS }}
         AGENTROUTER_SCHEDULE_ENABLED: ${{ vars.AGENTROUTER_SCHEDULE_ENABLED }}
         WAF_BYPASS_ENABLED: ${{ vars.WAF_BYPASS_ENABLED }}
+        CLOAKBROWSER_LICENSE_KEY: ${{ secrets.CLOAKBROWSER_LICENSE_KEY }}
         DINGDING_WEBHOOK: ${{ secrets.DINGDING_WEBHOOK }}
         EMAIL_USER: ${{ secrets.EMAIL_USER }}
         EMAIL_PASS: ${{ secrets.EMAIL_PASS }}
@@ -232,10 +275,28 @@ jobs:
         BARK_KEY: ${{ secrets.BARK_KEY }}
         BARK_SERVER: ${{ secrets.BARK_SERVER }}
       run: |
-        if [ "${{ steps.waf-check.outputs.needs_waf }}" = "true" ]; then
+        if [ "${{ steps.waf-check.outputs.needs_browser }}" = "true" ]; then
           uv run --frozen --extra waf python platform_checkin.py ${{ github.event_name == 'schedule' && '--scheduled' || '' }}
         else
           uv run --frozen python platform_checkin.py ${{ github.event_name == 'schedule' && '--scheduled' || '' }}
+        fi
+
+    - name: 确保生成可导出明细报告
+      id: fallback-report
+      if: always()
+      env:
+        TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      run: |
+        if command -v uv >/dev/null 2>&1; then
+          if [ "${{ steps.waf-check.outputs.needs_browser }}" = "true" ]; then
+            uv run --frozen --extra waf python -m scripts.write_fallback_report --title "多平台签到" --status "${{ steps.checkin.outcome }}" --step "多平台签到" --notify || true
+          else
+            uv run --frozen python -m scripts.write_fallback_report --title "多平台签到" --status "${{ steps.checkin.outcome }}" --step "多平台签到" --notify || true
+          fi
+        fi
+        if [ ! -f checkin_logs/checkin-report.json ]; then
+          python3 -m scripts.write_fallback_report --title "多平台签到" --status "${{ steps.checkin.outcome }}" --step "多平台签到" || true
         fi
 
     - name: 导出签到明细日志

@@ -101,3 +101,18 @@ def test_diagnose_only_reads_public_status(monkeypatch, capsys):
 	assert agentrouter.main(['--diagnose']) == 0
 	assert '公开接口正常' in capsys.readouterr().out
 	load_config.assert_not_called()
+
+
+def test_create_client_applies_waf_cookies_when_enabled(monkeypatch):
+	monkeypatch.setenv('WAF_BYPASS_ENABLED', 'true')
+	calls = []
+
+	def fake_waf(login_url, names, *, use_proxy=False, timeout_ms=30_000):
+		calls.append((login_url, tuple(names), use_proxy))
+		return {'acw_tc': 'waf1'}
+
+	monkeypatch.setattr('utils.waf.fetch_waf_cookies', fake_waf)
+	with agentrouter.create_client() as client:
+		cookies = {cookie.name: cookie.value for cookie in client.cookies.jar}
+	assert cookies == {'acw_tc': 'waf1'}
+	assert calls == [('https://ps.air-outer.com/login', ('acw_tc',), False)]

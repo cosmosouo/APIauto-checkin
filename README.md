@@ -22,7 +22,7 @@
 2. 在 **Settings → Secrets and variables → Actions → Variables** 中确认：
    - `CHECKIN_SCHEDULE_ENABLED=true`（星驰定时开关）
    - `MULTI_CHECKIN_SCHEDULE_ENABLED=true`（多平台定时开关）
-   - `WAF_BYPASS_ENABLED=true`（为 `anyrouter.top` 和 `agentrouter.org` 按需启用 CloakBrowser 获取 WAF Cookie；不涉及 WAF 时不会安装浏览器依赖）
+   - `WAF_BYPASS_ENABLED=true`（为 `anyrouter.top`、`agentrouter.org`、`ps.air-outer.com` 启用 WAF Cookie 自动求解：优先使用内置纯 Python `acw_sc__v2` 求解，无需浏览器或许可证；如需浏览器回退，可额外配置 `CLOAKBROWSER_LICENSE_KEY` Secret）
    - 如启用 `agentrouter-org` 需要代理，在 Secrets 中配置 `PROXY_SHARE_LINKS`、`PROXY_SUBSCRIPTION_URL` 或 `SOFTETHER_VPN_CONFIG` 任意一项。
 3. 两个工作流均按北京时间 **12:00（UTC 04:00）** 和 **00:00（UTC 16:00）** 自动调度（`cron: '0 4,16 * * *'`），也可在 **Actions** 页面手动运行 `workflow_dispatch`（勾选 `validate_only` 仅做离线测试与公开接口诊断）。
 
@@ -46,11 +46,12 @@ uv run python xingchi_checkin.py
 uv run python platform_checkin.py
 ```
 
-需要 WAF 绕过时：
+内置 WAF 求解无需额外安装；如需 CloakBrowser 浏览器回退：
 
 ```bash
 uv sync --frozen --extra waf
 uv run --extra waf python -m cloakbrowser install
+export CLOAKBROWSER_LICENSE_KEY=cb_xxxxxxxx
 uv run --extra waf python platform_checkin.py
 ```
 

@@ -114,6 +114,20 @@ jobs:
         BARK_SERVER: ${{ secrets.BARK_SERVER }}
       run: uv run python xingchi_checkin.py
 
+    - name: 确保生成可导出明细报告
+      id: fallback-report
+      if: always()
+      env:
+        TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      run: |
+        if command -v uv >/dev/null 2>&1; then
+          uv run --frozen python -m scripts.write_fallback_report --title "星驰 API 签到" --status "${{ steps.xingchi.outcome }}" --step "星驰签到" --notify || true
+        fi
+        if [ ! -f checkin_logs/checkin-report.json ]; then
+          python3 -m scripts.write_fallback_report --title "星驰 API 签到" --status "${{ steps.xingchi.outcome }}" --step "星驰签到" || true
+        fi
+
     - name: 导出签到明细日志
       if: always()
       uses: actions/upload-artifact@v4

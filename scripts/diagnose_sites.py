@@ -7,10 +7,11 @@ import json
 
 import httpx
 
-from utils.waf import WafError, fetch_waf_cookies
+from utils.waf import WafError, fetch_acw_cookies, fetch_waf_cookies
 
 SITES = (
 	('agentrouter-org', 'https://agentrouter.org', '/api/status'),
+	('agentrouter-direct', 'https://ps.air-outer.com', '/api/status'),
 	('anyrouter', 'https://anyrouter.top', '/api/status'),
 	('hajiminbld', 'https://api.hajiminbld.xyz', '/api/status'),
 	('xingchi', 'https://xingchiapi.com', '/'),
@@ -30,6 +31,18 @@ def _diagnose_public() -> None:
 			) as client:
 				response = client.get(domain + path, headers={'Accept': 'application/json'})
 			media = response.headers.get('content-type', '').split(';', 1)[0].strip().lower()
+			if 'html' in media and 'arg1' in response.text:
+				try:
+					cookies = fetch_acw_cookies(domain + path, ('acw_tc',), use_proxy=False)
+				except WafError as error:
+					print(f'[诊断] {name} ({domain}{path}): WAF 挑战，求解失败 ({error})')
+					continue
+				with httpx.Client(
+					timeout=httpx.Timeout(15.0, connect=8.0), follow_redirects=False, trust_env=False
+				) as client:
+					client.cookies.update(cookies)
+					response = client.get(domain + path, headers={'Accept': 'application/json'})
+				media = response.headers.get('content-type', '').split(';', 1)[0].strip().lower()
 			snippet = response.text[:200].replace('\n', ' ').strip()
 			detail = ''
 			if 'json' in media:
@@ -47,7 +60,7 @@ def _diagnose_public() -> None:
 				except ValueError:
 					pass
 			print(f'[诊断] {name} ({domain}{path}): HTTP {response.status_code} {media}{detail}')
-			if response.status_code != 200 and snippet:
+			if (response.status_code != 200 or 'html' in media) and snippet:
 				print(f'  响应片段: {snippet}')
 		except httpx.RequestError as error:
 			print(f'[诊断] {name} ({domain}{path}): 请求失败 ({type(error).__name__})')

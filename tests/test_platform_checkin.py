@@ -530,6 +530,28 @@ def test_optional_waf_cookies_injected_before_requests(monkeypatch):
 	assert waf_calls == [('https://anyrouter.top/sign-in', ('acw_tc', 'cdn_sec_tc', 'acw_sc__v2'), False)]
 
 
+def test_optional_waf_cookies_apply_to_direct_agentrouter(monkeypatch):
+	monkeypatch.setenv('WAF_BYPASS_ENABLED', 'true')
+	config(monkeypatch, [{'provider': 'agentrouter', 'token': 'pat_agentrouter'}])
+	waf_calls = []
+
+	def fake_waf(login_url, cookie_names, *, use_proxy=False, timeout_ms=30_000):
+		waf_calls.append((login_url, tuple(cookie_names), use_proxy))
+		return {'acw_tc': 'waf1'}
+
+	monkeypatch.setattr(app, 'fetch_waf_cookies', fake_waf)
+
+	def handle(request):
+		assert request.url.host == 'ps.air-outer.com'
+		assert 'acw_tc=waf1' in request.headers.get('cookie', '')
+		assert request.headers['authorization'] == 'Bearer pat_agentrouter'
+		return ok({'id': 7})
+
+	lines, failed = app.run_accounts(transport=httpx.MockTransport(handle))
+	assert not failed and '站点已确认账号访问' in lines[0]
+	assert waf_calls == [('https://ps.air-outer.com/login', ('acw_tc',), False)]
+
+
 def test_waf_error_isolates_failing_account(monkeypatch):
 	config(
 		monkeypatch,

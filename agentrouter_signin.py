@@ -47,13 +47,24 @@ def parse_accounts(raw: str, *, legacy: bool = False) -> list[Account]:
 
 
 def create_client() -> httpx.Client:
-	return httpx.Client(
+	client = httpx.Client(
 		base_url=SITE_ORIGIN,
 		timeout=httpx.Timeout(25.0, connect=10.0),
 		trust_env=False,
 		follow_redirects=False,
 		headers={'Accept': 'application/json', 'Origin': SITE_ORIGIN, 'Referer': f'{SITE_ORIGIN}/login'},
 	)
+	if os.getenv('WAF_BYPASS_ENABLED', '').strip().lower() in {'1', 'true', 'yes', 'on'}:
+		try:
+			from utils.waf import WafError, fetch_waf_cookies
+
+			cookies = fetch_waf_cookies(f'{SITE_ORIGIN}/login', ('acw_tc',), use_proxy=False)
+		except WafError:
+			pass
+		else:
+			for name, value in cookies.items():
+				client.cookies.set(name, value)
+	return client
 
 
 def request_data(client: httpx.Client, method: str, path: str, phase: str, **kwargs):

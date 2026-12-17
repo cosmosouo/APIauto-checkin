@@ -73,11 +73,13 @@
 3. `PROXY_SHARE_LINKS`：节点分享链接（`vless://`、`vmess://`、`trojan://`、`ss://`、`hy2://`、`hysteria2://`、`socks://`、`http://`、`https://`），由 `sing-box` `urltest` 自动选节点。
 4. 本地可直接设置 `CHECKIN_PROXY_URL=http://127.0.0.1:7890`。
 
-## 可选 CloakBrowser WAF 绕过（按需启用）
+## WAF Cookie 自动获取（按需启用）
 
-`cloakbrowser` 放在 `[project.optional-dependencies].waf` 中，默认不安装。遇到 ESA/Tengine WAF 返回 HTML 拦截页时：
-- 仓库变量 `WAF_BYPASS_ENABLED=true`：自动为内置 `anyrouter` 与 `agentrouter-org` 启用 `waf_cookies`，工作流检测到后自动执行 `uv sync --frozen --extra waf` 并安装/缓存 CloakBrowser。
-- 或在 `PROVIDERS` 中给指定站点设置 `"bypass_method":"waf_cookies"`。
+遇到 ESA/Tengine WAF 返回包含 `arg1` 的 HTML 挑战页时：
+- 仓库变量 `WAF_BYPASS_ENABLED=true`：自动为内置 `anyrouter`、`agentrouter-org` 与 `agentrouter`（`ps.air-outer.com`）启用 `waf_cookies`。
+- 默认使用内置纯 Python 求解器计算 `acw_sc__v2` Cookie，无需浏览器、无需许可证，GitHub 托管 Runner 可直接运行。
+- 如站点升级验证方式且 HTTP 求解失败，可配置仓库 Secret `CLOAKBROWSER_LICENSE_KEY`，工作流会自动安装可选 `cloakbrowser`（`uv sync --frozen --extra waf`）并缓存浏览器作为回退。
+- 也可在 `PROVIDERS` 中给指定站点设置 `"bypass_method":"waf_cookies"` 与 `waf_cookie_names`。
 
 ## 定时调度、通知与失败日志导出
 

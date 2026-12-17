@@ -40,3 +40,21 @@ def test_write_checkin_report_outputs_json_and_markdown(tmp_path):
 	hint = failure_export_hint(entries, report_paths=paths)
 	assert 'checkin-report.md' in hint
 	assert failure_export_hint([entries[0]], report_paths=paths) == ''
+
+
+def test_fallback_report_script_writes_report_only_when_missing(tmp_path, monkeypatch):
+	from scripts import write_fallback_report
+
+	logs = tmp_path / 'logs'
+	monkeypatch.setenv('CHECKIN_LOG_DIR', str(logs))
+	monkeypatch.setenv('GITHUB_REPOSITORY', 'cosmosouo/APIauto-checkin')
+	monkeypatch.setenv('GITHUB_RUN_ID', '888')
+	assert write_fallback_report.main(['--title', '多平台签到', '--status', 'failure', '--step', '多平台签到']) == 0
+	payload = json.loads((logs / 'checkin-report.json').read_text(encoding='utf-8'))
+	assert payload['failed'] == 1 and payload['entries'][0]['provider'] == 'workflow'
+	assert '未完成' in payload['entries'][0]['message']
+	assert '失败明细' in (logs / 'checkin-report.md').read_text(encoding='utf-8')
+
+	(logs / 'checkin-report.json').write_text('{"keep": true}', encoding='utf-8')
+	assert write_fallback_report.main(['--title', '多平台签到', '--status', 'failure']) == 0
+	assert json.loads((logs / 'checkin-report.json').read_text(encoding='utf-8')) == {'keep': True}

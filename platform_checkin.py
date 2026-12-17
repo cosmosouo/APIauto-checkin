@@ -28,6 +28,7 @@ AGENTROUTER_ORG_HOST = 'agentrouter.org'
 BUILTIN_WAF_COOKIES: dict[str, tuple[str, ...]] = {
 	'anyrouter': ('acw_tc', 'cdn_sec_tc', 'acw_sc__v2'),
 	'agentrouter-org': ('acw_tc',),
+	'agentrouter': ('acw_tc',),
 }
 BUILTINS: dict[str, dict[str, Any]] = {
 	'anyrouter': {'domain': 'https://anyrouter.top', 'kind': 'newapi', 'login_path': '/sign-in'},

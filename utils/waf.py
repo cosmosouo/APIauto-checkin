@@ -1,15 +1,67 @@
-"""Optional on-demand WAF cookie acquisition via CloakBrowser."""
+"""On-demand WAF cookie acquisition: pure-Python acw_sc__v2 solver with optional CloakBrowser fallback."""
 
 from __future__ import annotations
 
 import asyncio
 import os
+import re
 import time
 from collections.abc import Sequence
+from pathlib import Path
 
-from utils.proxy import get_playwright_proxy
+import httpx
+
+from utils.proxy import get_playwright_proxy, get_proxy_server
 
 DEFAULT_WAF_TIMEOUT_MS = 30_000
+ACW_SC_V2_COOKIE = 'acw_sc__v2'
+_ACW_SC_V2_KEY = '3000176000856006061501533003690027800375'
+_ACW_SC_V2_ORDER = (
+	0xF,
+	0x23,
+	0x1D,
+	0x18,
+	0x21,
+	0x10,
+	0x1,
+	0x26,
+	0xA,
+	0x9,
+	0x13,
+	0x1F,
+	0x28,
+	0x1B,
+	0x16,
+	0x17,
+	0x19,
+	0xD,
+	0x6,
+	0xB,
+	0x27,
+	0x12,
+	0x14,
+	0x8,
+	0xE,
+	0x15,
+	0x20,
+	0x1A,
+	0x2,
+	0x1E,
+	0x7,
+	0x4,
+	0x11,
+	0x5,
+	0x3,
+	0x1C,
+	0x22,
+	0x25,
+	0xC,
+	0x24,
+)
+_ACW_ARG1_PATTERN = re.compile(r"arg1\s*=\s*['\"]([0-9A-Fa-f]{40})['\"]")
+_BROWSER_USER_AGENT = (
+	'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+)
 
 _WAF_READY_JS = """() => {
 	const text = document.body?.innerText || '';
@@ -28,6 +80,98 @@ _WAF_READY_JS = """() => {
 
 class WafError(RuntimeError):
 	"""Safe diagnostic raised when optional WAF cookie acquisition fails."""
+
+
+def compute_acw_sc_v2(arg1: str) -> str:
+	"""Compute the Aliyun ESA/Tengine acw_sc__v2 cookie from the challenge arg1 value."""
+	if not isinstance(arg1, str) or not re.fullmatch(r'[0-9A-Fa-f]{40}', arg1):
+		raise WafError('WAF arg1 参数格式无效。')
+	permuted = [''] * len(_ACW_SC_V2_ORDER)
+	for index, character in enumerate(arg1):
+		for slot, position in enumerate(_ACW_SC_V2_ORDER):
+			if position == index + 1:
+				permuted[slot] = character
+	joined = ''.join(permuted)
+	return ''.join(
+		f'{int(joined[index : index + 2], 16) ^ int(_ACW_SC_V2_KEY[index : index + 2], 16):02x}'
+		for index in range(0, min(len(joined), len(_ACW_SC_V2_KEY)), 2)
+	)
+
+
+def _cookie_map(cookies: httpx.Cookies) -> dict[str, str]:
+	return {cookie.name: cookie.value for cookie in cookies.jar if cookie.value}
+
+
+def _cookie_names(required_cookies: Sequence[str]) -> tuple[str, ...]:
+	names = tuple(dict.fromkeys(name.strip() for name in required_cookies if isinstance(name, str) and name.strip()))
+	if not names:
+		raise WafError('WAF Cookie 列表为空，无法执行 WAF 绕过。')
+	return names
+
+
+def fetch_acw_cookies(
+	login_url: str,
+	required_cookies: Sequence[str],
+	*,
+	use_proxy: bool = False,
+	timeout_ms: int = DEFAULT_WAF_TIMEOUT_MS,
+	transport: httpx.BaseTransport | None = None,
+) -> dict[str, str]:
+	"""Solve the acw_sc__v2 JS challenge over plain HTTP without launching a browser."""
+	names = _cookie_names(required_cookies)
+	proxy = get_proxy_server(use_proxy=use_proxy)
+	timeout_seconds = max(5.0, min(timeout_ms / 1000, 30.0))
+	client_kwargs: dict = {
+		'timeout': httpx.Timeout(timeout_seconds, connect=min(8.0, timeout_seconds)),
+		'follow_redirects': True,
+		'trust_env': False,
+		'headers': {
+			'Accept': 'text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8',
+			'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+			'User-Agent': _BROWSER_USER_AGENT,
+		},
+	}
+	if transport is not None:
+		client_kwargs['transport'] = transport
+	elif proxy:
+		client_kwargs['proxy'] = proxy
+
+	try:
+		with httpx.Client(**client_kwargs) as client:
+			response = client.get(login_url)
+			cookies = _cookie_map(client.cookies)
+			match = _ACW_ARG1_PATTERN.search(response.text) if response.status_code == 200 else None
+			if match:
+				cookies[ACW_SC_V2_COOKIE] = compute_acw_sc_v2(match.group(1))
+				client.cookies.set(ACW_SC_V2_COOKIE, cookies[ACW_SC_V2_COOKIE], domain=httpx.URL(login_url).host)
+				verification = client.get(login_url)
+				if _ACW_ARG1_PATTERN.search(verification.text):
+					raise WafError('WAF Cookie 求解后仍被站点拦截，站点可能已升级验证方式。')
+				cookies = _cookie_map(client.cookies)
+	except httpx.HTTPError as error:
+		raise WafError(f'WAF Cookie 获取请求失败（{type(error).__name__}）。') from error
+
+	missing = [name for name in names if name != ACW_SC_V2_COOKIE and name not in cookies]
+	if missing:
+		raise WafError(f'未能获取全部 WAF Cookie（缺少: {", ".join(missing)}）。')
+	selected = {name: cookies[name] for name in names if name in cookies}
+	if ACW_SC_V2_COOKIE in cookies and ACW_SC_V2_COOKIE not in selected:
+		selected[ACW_SC_V2_COOKIE] = cookies[ACW_SC_V2_COOKIE]
+	if not selected:
+		raise WafError('未能获取任何 WAF Cookie。')
+	return selected
+
+
+def _cloakbrowser_ready() -> bool:
+	if not (
+		os.getenv('CLOAKBROWSER_LICENSE_KEY', '').strip() or (Path.home() / '.cloakbrowser' / 'license.key').is_file()
+	):
+		return False
+	try:
+		import cloakbrowser  # noqa: F401
+	except ImportError:
+		return False
+	return True
 
 
 def _env_bool(name: str, default: bool) -> bool:
@@ -106,13 +250,26 @@ def fetch_waf_cookies(
 	*,
 	use_proxy: bool = False,
 	timeout_ms: int = DEFAULT_WAF_TIMEOUT_MS,
+	transport: httpx.BaseTransport | None = None,
 ) -> dict[str, str]:
-	"""Synchronous entry point for fetching WAF cookies on demand."""
-	return asyncio.run(
-		get_waf_cookies_async(
+	"""Fetch WAF cookies over HTTP first; fall back to CloakBrowser only when licensed."""
+	names = _cookie_names(required_cookies)
+	try:
+		return fetch_acw_cookies(
 			login_url,
-			required_cookies,
+			names,
 			use_proxy=use_proxy,
 			timeout_ms=timeout_ms,
+			transport=transport,
 		)
-	)
+	except WafError as http_error:
+		if not _cloakbrowser_ready():
+			raise WafError(f'{http_error} 未检测到可用的 CloakBrowser 许可证，无法回退到浏览器求解。') from None
+		return asyncio.run(
+			get_waf_cookies_async(
+				login_url,
+				names,
+				use_proxy=use_proxy,
+				timeout_ms=timeout_ms,
+			)
+		)

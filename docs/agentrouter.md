@@ -37,7 +37,7 @@ AgentRouter 提供两个内置入口：
 
 - 定时任务按北京时间每天 **00:00** 与 **12:00**（UTC `0 4,16 * * *`）自动执行。
 - 打开 **Actions → 多平台自动签到 → Run workflow**。勾选 `validate_only` 会运行离线测试、AgentRouter 公开接口诊断与目标站点公开接口诊断。取消勾选会执行真实账号任务。
-- 若访问 `agentrouter.org` 遇到 WAF Cookie 校验，可开启仓库变量 `WAF_BYPASS_ENABLED=true` 或在 `PROVIDERS` 中为 `agentrouter-org` 设置 `"bypass_method":"waf_cookies"`。
+- 若访问 `agentrouter.org` 或 `ps.air-outer.com` 遇到 WAF Cookie 校验，可开启仓库变量 `WAF_BYPASS_ENABLED=true`：默认使用内置 HTTP 求解 `acw_sc__v2`（无需许可证），配置 `CLOAKBROWSER_LICENSE_KEY` 时额外启用 CloakBrowser 回退；也可在 `PROVIDERS` 中为对应站点设置 `"bypass_method":"waf_cookies"`。
 - `AGENTROUTER_SCHEDULE_ENABLED=false` 可暂停内置 AgentRouter 站点（`agentrouter` / `agentrouter-org`）的定时任务，`MULTI_CHECKIN_SCHEDULE_ENABLED=false` 可暂停整个多平台任务。
 
 ## 本地运行
