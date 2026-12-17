@@ -33,6 +33,14 @@ jobs:
 
     - uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b
 
+    - name: 缓存 UV 依赖
+      uses: actions/cache@v5
+      with:
+        path: ~/.cache/uv
+        key: ${{ runner.os }}-uv-dev-${{ hashFiles('pyproject.toml', 'uv.lock') }}
+        restore-keys: |
+          ${{ runner.os }}-uv-dev-
+
     - name: 安装依赖
       run: uv sync --dev --frozen
 
@@ -59,6 +67,14 @@ jobs:
         python-version: '3.11'
 
     - uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b
+
+    - name: 缓存 UV 依赖
+      uses: actions/cache@v5
+      with:
+        path: ~/.cache/uv
+        key: ${{ runner.os }}-uv-${{ hashFiles('pyproject.toml', 'uv.lock') }}
+        restore-keys: |
+          ${{ runner.os }}-uv-
 
     - name: 安装依赖
       run: uv sync --frozen

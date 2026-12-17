@@ -69,3 +69,18 @@ def test_notification_test_does_not_log_token_on_network_failure(monkeypatch, ca
 	output = capsys.readouterr().out
 	assert 'ConnectError' in output
 	assert 'PRIVATE_TOKEN' not in output
+
+
+def test_telegram_splits_long_messages_without_breaking_html_entities(monkeypatch):
+	monkeypatch.setenv('TELEGRAM_BOT_TOKEN', 'test-token')
+	monkeypatch.setenv('TELEGRAM_CHAT_ID', '123456')
+	kit = NotificationKit()
+	sent_texts = []
+	monkeypatch.setattr(kit, '_post_json', lambda service, url, data: sent_texts.append(data['text']))
+	content = '\n'.join(f'账号<{i}> & ' + ('a' * 120) for i in range(40))
+	kit.send_telegram('多平台签到', content)
+	assert len(sent_texts) >= 2
+	assert all(len(text) <= 3800 for text in sent_texts)
+	assert sent_texts[0].startswith('<b>多平台签到 (1/')
+	assert '&lt;0&gt; &amp;' in sent_texts[0]
+	assert '&lt;39&gt; &amp;' in sent_texts[-1]

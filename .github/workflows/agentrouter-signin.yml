@@ -33,11 +33,26 @@ jobs:
 
     - uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b
 
+    - name: 缓存 UV 依赖
+      uses: actions/cache@v5
+      with:
+        path: ~/.cache/uv
+        key: ${{ runner.os }}-uv-dev-${{ hashFiles('pyproject.toml', 'uv.lock') }}
+        restore-keys: |
+          ${{ runner.os }}-uv-dev-
+
     - name: 安装依赖
       run: uv sync --dev --frozen
 
     - name: 验证多平台部署
-      run: uv run --frozen pytest tests/test_agentrouter_signin.py tests/test_platform_checkin.py --no-cov -q
+      run: >-
+        uv run --frozen pytest
+        tests/test_agentrouter_signin.py
+        tests/test_platform_checkin.py
+        tests/test_singbox.py
+        tests/test_softether.py
+        tests/test_waf.py
+        --no-cov -q
 
     - name: 诊断 AgentRouter 公开接口
       continue-on-error: true
@@ -52,6 +67,7 @@ jobs:
     timeout-minutes: 45
     env:
       PYTHONIOENCODING: utf-8
+      PYTHONUNBUFFERED: 1
     steps:
     - uses: actions/checkout@v6
       with:
@@ -63,8 +79,75 @@ jobs:
 
     - uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b
 
+    - name: 检测是否需要 WAF 浏览器
+      id: waf-check
+      env:
+        WAF_BYPASS_ENABLED: ${{ vars.WAF_BYPASS_ENABLED }}
+        PROVIDERS: ${{ secrets.PROVIDERS }}
+      run: |
+        NEEDS_WAF="$(python3 - <<'PY'
+        import json
+        import os
+
+        enabled = os.getenv('WAF_BYPASS_ENABLED', '').strip().lower() in {'1', 'true', 'yes', 'on'}
+        if not enabled:
+            raw = os.getenv('PROVIDERS', '').strip()
+            if raw:
+                try:
+                    data = json.loads(raw)
+                except ValueError:
+                    data = {}
+                if isinstance(data, dict):
+                    enabled = any(
+                        isinstance(cfg, dict) and cfg.get('bypass_method') == 'waf_cookies'
+                        for cfg in data.values()
+                    )
+        print('true' if enabled else 'false')
+        PY
+        )"
+        echo "needs_waf=${NEEDS_WAF}" >> "$GITHUB_OUTPUT"
+        echo "[INFO] Optional WAF browser required: ${NEEDS_WAF}"
+
+    - name: 缓存 UV 依赖
+      uses: actions/cache@v5
+      with:
+        path: ~/.cache/uv
+        key: ${{ runner.os }}-uv-${{ steps.waf-check.outputs.needs_waf == 'true' && 'waf-' || '' }}${{ hashFiles('pyproject.toml', 'uv.lock') }}
+        restore-keys: |
+          ${{ runner.os }}-uv-${{ steps.waf-check.outputs.needs_waf == 'true' && 'waf-' || '' }}
+          ${{ runner.os }}-uv-
+
     - name: 安装依赖
-      run: uv sync --frozen
+      run: |
+        if [ "${{ steps.waf-check.outputs.needs_waf }}" = "true" ]; then
+          uv sync --frozen --extra waf
+        else
+          uv sync --frozen
+        fi
+
+    - name: 缓存 CloakBrowser 二进制
+      if: steps.waf-check.outputs.needs_waf == 'true'
+      uses: actions/cache@v5
+      with:
+        path: ~/.cloakbrowser
+        key: ${{ runner.os }}-cloakbrowser-v1
+        restore-keys: |
+          ${{ runner.os }}-cloakbrowser-
+
+    - name: 安装 CloakBrowser（按需）
+      if: steps.waf-check.outputs.needs_waf == 'true'
+      run: uv run --frozen --extra waf python -m cloakbrowser install
+
+    - name: 配置代理
+      env:
+        SOFTETHER_VPN_CONFIG: ${{ secrets.SOFTETHER_VPN_CONFIG }}
+        PROXY_SUBSCRIPTION_URL: ${{ secrets.PROXY_SUBSCRIPTION_URL }}
+        PROXY_SHARE_LINKS: ${{ secrets.PROXY_SHARE_LINKS }}
+        PROXY_TEST_URL: https://www.google.com/generate_204
+        MIHOMO_VERSION: v1.19.27
+        SINGBOX_VERSION: v1.14.1
+        PROXY_REQUIRED: false
+      run: bash scripts/setup_proxy.sh
 
     - name: 执行已配置的账号
       env:
@@ -72,6 +155,31 @@ jobs:
         ANYROUTER_ACCOUNTS: ${{ secrets.ANYROUTER_ACCOUNTS }}
         PROVIDERS: ${{ secrets.PROVIDERS }}
         AGENTROUTER_SCHEDULE_ENABLED: ${{ vars.AGENTROUTER_SCHEDULE_ENABLED }}
+        WAF_BYPASS_ENABLED: ${{ vars.WAF_BYPASS_ENABLED }}
+        DINGDING_WEBHOOK: ${{ secrets.DINGDING_WEBHOOK }}
+        EMAIL_USER: ${{ secrets.EMAIL_USER }}
+        EMAIL_PASS: ${{ secrets.EMAIL_PASS }}
+        EMAIL_TO: ${{ secrets.EMAIL_TO }}
+        EMAIL_SENDER: ${{ secrets.EMAIL_SENDER }}
+        CUSTOM_SMTP_SERVER: ${{ secrets.CUSTOM_SMTP_SERVER }}
+        PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN }}
+        SERVERPUSHKEY: ${{ secrets.SERVERPUSHKEY }}
+        FEISHU_WEBHOOK: ${{ secrets.FEISHU_WEBHOOK }}
+        WEIXIN_WEBHOOK: ${{ secrets.WEIXIN_WEBHOOK }}
         TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
         TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-      run: uv run --frozen python platform_checkin.py ${{ github.event_name == 'schedule' && '--scheduled' || '' }}
+        GOTIFY_URL: ${{ secrets.GOTIFY_URL }}
+        GOTIFY_TOKEN: ${{ secrets.GOTIFY_TOKEN }}
+        GOTIFY_PRIORITY: ${{ secrets.GOTIFY_PRIORITY }}
+        BARK_KEY: ${{ secrets.BARK_KEY }}
+        BARK_SERVER: ${{ secrets.BARK_SERVER }}
+      run: |
+        if [ "${{ steps.waf-check.outputs.needs_waf }}" = "true" ]; then
+          uv run --frozen --extra waf python platform_checkin.py ${{ github.event_name == 'schedule' && '--scheduled' || '' }}
+        else
+          uv run --frozen python platform_checkin.py ${{ github.event_name == 'schedule' && '--scheduled' || '' }}
+        fi
+
+    - name: 停止代理
+      if: always()
+      run: bash scripts/stop_proxy.sh

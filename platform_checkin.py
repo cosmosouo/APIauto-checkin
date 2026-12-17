@@ -5,26 +5,47 @@ import json
 import os
 import re
 from dataclasses import dataclass
-from http.cookies import CookieError, SimpleCookie
+from datetime import datetime, timedelta, timezone
+from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
 from dotenv import load_dotenv
 
 import agentrouter_signin as agentrouter
-from utils.newapi import execute_new_api_checkin
+from utils.newapi import (
+	NEW_API_AUTH_REFRESH_PATH,
+	NEW_API_REFRESH_COOKIE_NAME,
+	exchange_refresh_cookie,
+	execute_new_api_checkin,
+)
+from utils.proxy import get_proxy_server
+from utils.waf import WafError, fetch_waf_cookies
 
 NEW_PATH = '/api/user/checkin'
 AGENTROUTER_ORG_HOST = 'agentrouter.org'
-BUILTINS = {
-	'anyrouter': {'domain': 'https://anyrouter.top', 'kind': 'newapi'},
-	'agentrouter': {'domain': agentrouter.SITE_ORIGIN, 'kind': 'profile'},
-	'agentrouter-org': {'domain': f'https://{AGENTROUTER_ORG_HOST}', 'kind': 'profile'},
+BUILTIN_WAF_COOKIES: dict[str, tuple[str, ...]] = {
+	'anyrouter': ('acw_tc', 'cdn_sec_tc', 'acw_sc__v2'),
+	'agentrouter-org': ('acw_tc',),
+}
+BUILTINS: dict[str, dict[str, Any]] = {
+	'anyrouter': {'domain': 'https://anyrouter.top', 'kind': 'newapi', 'login_path': '/sign-in'},
+	'agentrouter': {'domain': agentrouter.SITE_ORIGIN, 'kind': 'profile', 'login_path': '/login'},
+	'agentrouter-org': {
+		'domain': f'https://{AGENTROUTER_ORG_HOST}',
+		'kind': 'profile',
+		'login_path': '/login',
+		'use_proxy': True,
+	},
 }
 
 
 class CheckinError(ValueError):
 	pass
+
+
+def _waf_bypass_enabled() -> bool:
+	return os.getenv('WAF_BYPASS_ENABLED', '').strip().lower() in {'1', 'true', 'yes', 'on'}
 
 
 def endpoint(path):
@@ -45,6 +66,10 @@ class Provider:
 	login: str
 	user_header: str
 	scheme: str
+	use_proxy: bool = False
+	bypass_method: str | None = None
+	waf_cookie_names: tuple[str, ...] = ()
+	login_page: str = '/login'
 
 
 def provider_for(name, definitions):
@@ -92,6 +117,38 @@ def provider_for(name, definitions):
 	scheme = cfg.get('token_scheme', 'raw' if kind == 'oneapi' else 'bearer')
 	if scheme not in ('raw', 'bearer'):
 		raise CheckinError('token_scheme 可选 raw 或 bearer。')
+
+	host = (httpx.URL(domain).host or '').rstrip('.').lower()
+	default_use_proxy = host == AGENTROUTER_ORG_HOST
+	use_proxy = cfg.get('use_proxy', default_use_proxy)
+	if not isinstance(use_proxy, bool):
+		raise CheckinError('use_proxy 必须为布尔值。')
+
+	if 'bypass_method' in cfg:
+		bypass_method = cfg['bypass_method']
+	elif _waf_bypass_enabled() and name in BUILTIN_WAF_COOKIES:
+		bypass_method = 'waf_cookies'
+	else:
+		bypass_method = None
+	if bypass_method not in (None, 'waf_cookies'):
+		raise CheckinError('bypass_method 仅支持 waf_cookies 或 null。')
+
+	waf_cookie_names: tuple[str, ...] = ()
+	if bypass_method == 'waf_cookies':
+		raw_waf_names = cfg.get('waf_cookie_names', BUILTIN_WAF_COOKIES.get(name, ()))
+		if not isinstance(raw_waf_names, (list, tuple)):
+			raise CheckinError('waf_cookie_names 必须为字符串列表。')
+		cleaned: list[str] = []
+		for item in raw_waf_names:
+			if not isinstance(item, str) or not re.fullmatch(r'[A-Za-z0-9_.-]+', item.strip()):
+				raise CheckinError('waf_cookie_names 包含无效的 Cookie 名称。')
+			cookie_name = item.strip()
+			if cookie_name not in cleaned:
+				cleaned.append(cookie_name)
+		if not cleaned:
+			raise CheckinError('bypass_method 为 waf_cookies 时需要配置至少一个有效的 waf_cookie_names。')
+		waf_cookie_names = tuple(cleaned)
+
 	return Provider(
 		name,
 		domain,
@@ -101,6 +158,10 @@ def provider_for(name, definitions):
 		endpoint(cfg.get('login_api_path', '/api/user/login')),
 		header,
 		scheme,
+		use_proxy=use_proxy,
+		bypass_method=bypass_method,
+		waf_cookie_names=waf_cookie_names,
+		login_page=endpoint(cfg.get('login_path', '/login')),
 	)
 
 
@@ -110,6 +171,27 @@ class Credentials:
 	secret: str
 	username: str = ''
 	api_user: str = ''
+
+
+def _parse_cookie_mapping(cookies: Any) -> dict[str, Any]:
+	if cookies is None:
+		return {}
+	if isinstance(cookies, dict):
+		return cookies
+	if isinstance(cookies, str):
+		parsed: dict[str, str] = {}
+		for item in cookies.split(';'):
+			key, separator, value = item.strip().partition('=')
+			if separator and key.strip():
+				parsed[key.strip()] = value.strip()
+		return parsed
+	raise CheckinError('cookies 格式无效。')
+
+
+def _validate_cookie_value(value: Any, label: str) -> str:
+	if not isinstance(value, str) or not re.fullmatch(r'[\x21-\x7e]+', value) or ';' in value:
+		raise CheckinError(f'{label} 格式无效。')
+	return value
 
 
 def credentials(row):
@@ -124,25 +206,30 @@ def credentials(row):
 		if not re.fullmatch(r'[\x21-\x7e]+', token):
 			raise CheckinError('token 格式无效。')
 		return Credentials('token', token, api_user=identifier)
-	cookies = row.get('cookies')
+
+	cookie_map = _parse_cookie_mapping(row.get('cookies'))
+	raw_refresh = row.get(NEW_API_REFRESH_COOKIE_NAME)
+	if raw_refresh is None:
+		raw_refresh = cookie_map.get(NEW_API_REFRESH_COOKIE_NAME)
+	if raw_refresh is not None:
+		if not isinstance(raw_refresh, str):
+			raise CheckinError(f'{NEW_API_REFRESH_COOKIE_NAME} 格式无效。')
+		refresh_value = raw_refresh.strip()
+		if refresh_value:
+			_validate_cookie_value(refresh_value, NEW_API_REFRESH_COOKIE_NAME)
+			return Credentials('refresh_cookie', refresh_value, api_user=identifier)
+
 	session = row.get('session')
-	if not session and isinstance(cookies, dict):
-		session = cookies.get('session')
-	elif not session and isinstance(cookies, str):
-		parsed: SimpleCookie = SimpleCookie()
-		try:
-			parsed.load(cookies)
-		except CookieError:
-			raise CheckinError('session Cookie 格式无效。') from None
-		session = parsed['session'].value if 'session' in parsed else None
-	if session:
-		if not isinstance(session, str) or not re.fullmatch(r'[\x21-\x7e]+', session) or ';' in session:
-			raise CheckinError('session 格式无效。')
-		return Credentials('session', session, api_user=identifier)
+	if session is None:
+		session = cookie_map.get('session')
+	if session is not None and session != '':
+		session_value = _validate_cookie_value(session, 'session')
+		return Credentials('session', session_value, api_user=identifier)
+
 	user, password = row.get('username') or row.get('email'), row.get('password')
 	if isinstance(user, str) and user.strip() and isinstance(password, str) and password:
 		return Credentials('password', password, user.strip(), identifier)
-	raise CheckinError('请配置面板访问令牌、session 或网页登录账号和密码。')
+	raise CheckinError('请配置面板访问令牌、new_api_refresh、session 或网页登录账号和密码。')
 
 
 def legacy_checkin(client, url, headers):
@@ -185,9 +272,43 @@ def legacy_checkin(client, url, headers):
 	raise CheckinError('站点未确认签到，请核对站点记录。')
 
 
+def _extract_login_identity(profile: Any) -> tuple[str, str | None]:
+	"""Extract (user_id, access_token) from legacy or New API v1.0 login payloads."""
+	if isinstance(profile, dict) and profile.get('require_2fa') is True:
+		agentrouter.user_id(profile, '面板登录')
+	access_token: str | None = None
+	user_obj = profile
+	if isinstance(profile, dict):
+		raw_token = profile.get('access_token')
+		if isinstance(raw_token, str) and raw_token.strip():
+			token = raw_token.strip()
+			if not re.fullmatch(r'[\x21-\x7e]+', token):
+				raise CheckinError('登录接口返回的 access_token 格式无效。')
+			access_token = token
+		nested_user = profile.get('user')
+		if isinstance(nested_user, dict):
+			user_obj = nested_user
+	actual = agentrouter.user_id(user_obj, '面板登录')
+	return actual, access_token
+
+
 def check_account(client, site, auth):
-	headers = {}
+	if site.bypass_method == 'waf_cookies':
+		try:
+			waf_cookies = fetch_waf_cookies(
+				site.domain + site.login_page,
+				site.waf_cookie_names,
+				use_proxy=site.use_proxy,
+			)
+		except WafError as error:
+			raise CheckinError(str(error)) from None
+		for cookie_name, cookie_value in waf_cookies.items():
+			client.cookies.set(cookie_name, cookie_value)
+
+	headers: dict[str, str] = {}
 	identifier = auth.api_user
+	bearer_token: str | None = None
+
 	if auth.method == 'password':
 		if (
 			site.name == 'agentrouter'
@@ -207,18 +328,42 @@ def check_account(client, site, auth):
 			'面板登录',
 			json={'username': auth.username, 'password': auth.secret},
 		)
-		actual = agentrouter.user_id(profile, '面板登录')
-		if (identifier and identifier != actual) or not any(
-			c.name == 'session' and c.value for c in client.cookies.jar
+		actual, access_token = _extract_login_identity(profile)
+		if identifier and identifier != actual:
+			raise CheckinError('登录会话或账号 ID 未获确认，请检查账号与站点验证要求。')
+		if access_token:
+			bearer_token = access_token
+		elif site.kind == 'newapi' and any(
+			c.name == NEW_API_REFRESH_COOKIE_NAME and c.value for c in client.cookies.jar
 		):
+			refreshed_token, refresh_error = exchange_refresh_cookie(client, site.domain)
+			if not refreshed_token:
+				raise CheckinError(f'刷新会话令牌失败，未发送签到请求。{refresh_error}')
+			bearer_token = refreshed_token
+		elif not any(c.name == 'session' and c.value for c in client.cookies.jar):
 			raise CheckinError('登录会话或账号 ID 未获确认，请检查账号与站点验证要求。')
 		identifier = actual
+		if bearer_token:
+			headers['Authorization'] = f'Bearer {bearer_token}'
 	elif auth.method == 'token':
 		headers['Authorization'] = ('Bearer ' if site.scheme == 'bearer' else '') + auth.secret
+		bearer_token = auth.secret
+	elif auth.method == 'refresh_cookie':
+		if site.kind != 'newapi':
+			raise CheckinError('new_api_refresh 仅支持 New API 站点，请核对站点配置。')
+		refresh_path = httpx.URL(f'{site.domain}{NEW_API_AUTH_REFRESH_PATH}').path
+		client.cookies.set(NEW_API_REFRESH_COOKIE_NAME, auth.secret, path=refresh_path)
+		refreshed_token, refresh_error = exchange_refresh_cookie(client, site.domain)
+		if not refreshed_token:
+			raise CheckinError(f'刷新会话令牌失败，未发送签到请求。{refresh_error}')
+		bearer_token = refreshed_token
+		headers['Authorization'] = f'Bearer {bearer_token}'
 	else:
 		client.cookies.set('session', auth.secret)
-	if identifier:
+
+	if identifier and not (site.kind == 'newapi' and bearer_token):
 		headers[site.user_header] = identifier
+
 	if site.kind == 'profile':
 		profile = agentrouter.request_data(client, 'GET', site.domain + site.profile, '账号资料', headers=headers)
 		actual = agentrouter.user_id(profile, '账号资料')
@@ -280,8 +425,10 @@ def run_accounts(*, scheduled=False, transport=None):
 				):
 					lines.append(f'[跳过] {label}：该站点已暂停定时运行。')
 					continue
-				if httpx.URL(site.domain).host.rstrip('.') == AGENTROUTER_ORG_HOST:
-					lines.append(f'[跳过] {label}：{AGENTROUTER_ORG_HOST} 需要代理，当前工作流仅支持直连。')
+				proxy_url = get_proxy_server(use_proxy=site.use_proxy)
+				if site.use_proxy and not proxy_url:
+					host = (httpx.URL(site.domain).host or '').rstrip('.')
+					lines.append(f'[跳过] {label}：{host} 需要代理，未配置 CHECKIN_PROXY_URL。')
 					failed = True
 					continue
 				auth = credentials(row)
@@ -298,17 +445,21 @@ def run_accounts(*, scheduled=False, transport=None):
 					lines.append(f'[跳过] {label}：重复账号配置。')
 					continue
 				seen.add(identity)
-				with httpx.Client(
-					base_url=site.domain,
-					headers={
+				client_kwargs: dict[str, Any] = {
+					'base_url': site.domain,
+					'headers': {
 						'Accept': 'application/json',
 						'Origin': str(httpx.URL(site.domain).copy_with(path='/')).rstrip('/'),
 					},
-					timeout=httpx.Timeout(20.0, connect=8.0),
-					follow_redirects=False,
-					trust_env=False,
-					transport=transport,
-				) as client:
+					'timeout': httpx.Timeout(20.0, connect=8.0),
+					'follow_redirects': False,
+					'trust_env': False,
+				}
+				if transport is not None:
+					client_kwargs['transport'] = transport
+				elif proxy_url:
+					client_kwargs['proxy'] = proxy_url
+				with httpx.Client(**client_kwargs) as client:
 					message = check_account(client, site, auth)
 				lines.append(f'[完成] {label}：{message}')
 			except (CheckinError, agentrouter.AgentRouterError) as error:
@@ -323,28 +474,28 @@ def run_accounts(*, scheduled=False, transport=None):
 def main(argv=None):
 	parser = argparse.ArgumentParser(description='AgentRouter、New API 和 One API 多平台签到')
 	parser.add_argument('--scheduled', action='store_true', help='应用定时任务开关')
-	parser.add_argument('--no-notify', action='store_true', help='关闭 Telegram 通知')
+	parser.add_argument('--no-notify', action='store_true', help='关闭通知')
 	args = parser.parse_args(argv)
 	load_dotenv()
 	lines, failed = run_accounts(scheduled=args.scheduled)
 	if not lines:
 		print('未配置账号，请设置 ANYROUTER_ACCOUNTS 或 AGENTROUTER_ACCOUNTS。')
 		return int(not args.scheduled)
-	print('\n'.join(lines))
-	if not args.no_notify and os.getenv('TELEGRAM_BOT_TOKEN') and os.getenv('TELEGRAM_CHAT_ID'):
+	timestamp = datetime.now(timezone(timedelta(hours=8))).strftime('%Y-%m-%d %H:%M:%S')
+	output_lines = [f'多平台签到 · {timestamp}', *lines]
+	repository = os.getenv('GITHUB_REPOSITORY', '').strip()
+	run_id = os.getenv('GITHUB_RUN_ID', '').strip()
+	if repository and run_id:
+		output_lines.append(f'运行详情：https://github.com/{repository}/actions/runs/{run_id}')
+	message = '\n'.join(output_lines)
+	print(message)
+	if not args.no_notify:
 		try:
 			from utils.notify import notify
 
-			message = ''
-			for line in lines:
-				if message and len(message) + len(line) > 1800:
-					notify.send_telegram('多平台签到', message)
-					message = ''
-				message = (message + '\n' + line).lstrip('\n')
-			if message:
-				notify.send_telegram('多平台签到', message)
+			notify.push_message('多平台签到', message, msg_type='text')
 		except Exception:
-			print('Telegram 通知未送达，请检查通知配置。')
+			print('通知未送达，请检查通知配置。')
 	return int(failed)
 
 

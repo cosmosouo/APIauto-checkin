@@ -136,10 +136,50 @@ class NotificationKit:
 		if not self.telegram_bot_token or not self.telegram_chat_id:
 			raise ValueError('Telegram Bot Token or Chat ID not configured')
 
-		message = f'<b>{escape(title)}</b>\n\n{escape(content)}'
-		data = {'chat_id': self.telegram_chat_id, 'text': message, 'parse_mode': 'HTML'}
 		url = f'https://api.telegram.org/bot{self.telegram_bot_token}/sendMessage'
-		self._post_json('Telegram', url, data)
+		escaped_title = escape(title)
+		escaped_content = escape(content)
+		full_message = f'<b>{escaped_title}</b>\n\n{escaped_content}'
+		max_length = 3800
+		if len(full_message) <= max_length:
+			data = {'chat_id': self.telegram_chat_id, 'text': full_message, 'parse_mode': 'HTML'}
+			self._post_json('Telegram', url, data)
+			return
+
+		header = f'<b>{escaped_title}</b>\n\n'
+		body_budget = max(200, max_length - len(header) - 16)
+		chunks: list[str] = []
+		current = ''
+		for raw_line in content.splitlines():
+			escaped_line = escape(raw_line)
+			if len(escaped_line) <= body_budget:
+				parts = [escaped_line]
+			else:
+				parts = []
+				segment = ''
+				for ch in raw_line:
+					escaped_ch = escape(ch)
+					if segment and len(segment) + len(escaped_ch) > body_budget:
+						parts.append(segment)
+						segment = escaped_ch
+					else:
+						segment += escaped_ch
+				parts.append(segment)
+			for part in parts:
+				candidate = f'{current}\n{part}' if current else part
+				if current and len(candidate) > body_budget:
+					chunks.append(current)
+					current = part
+				else:
+					current = candidate
+		if current:
+			chunks.append(current)
+
+		total = len(chunks)
+		for index, chunk in enumerate(chunks, start=1):
+			chunk_title = f'<b>{escaped_title} ({index}/{total})</b>\n\n' if total > 1 else header
+			data = {'chat_id': self.telegram_chat_id, 'text': f'{chunk_title}{chunk}', 'parse_mode': 'HTML'}
+			self._post_json('Telegram', url, data)
 
 	def send_bark(self, title: str, content: str):
 		if not self.bark_key:

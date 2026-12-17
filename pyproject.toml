@@ -9,6 +9,11 @@ dependencies = [
   "python-dotenv>=1.0.0"
 ]
 
+[project.optional-dependencies]
+waf = [
+  "cloakbrowser>=0.3.0"
+]
+
 [dependency-groups]
 dev = [
   "pytest>=7.4.0",
@@ -49,6 +54,7 @@ warn_unused_ignores = true
 warn_no_return = true
 strict_equality = true
 ignore_missing_imports = true
+explicit_package_bases = true
 
 [tool.bandit]
 exclude_dirs = ["tests", ".venv", "venv"]

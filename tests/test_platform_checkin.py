@@ -13,6 +13,10 @@ def isolated(monkeypatch):
 		'AGENTROUTER_ACCOUNTS',
 		'PROVIDERS',
 		'AGENTROUTER_SCHEDULE_ENABLED',
+		'CHECKIN_PROXY_URL',
+		'WAF_BYPASS_ENABLED',
+		'GITHUB_REPOSITORY',
+		'GITHUB_RUN_ID',
 		'TELEGRAM_BOT_TOKEN',
 		'TELEGRAM_CHAT_ID',
 	):
@@ -324,3 +328,236 @@ def test_invalid_dedicated_secret_does_not_skip_other_platforms(monkeypatch):
 	config(monkeypatch, [{'name': 'A', 'token': 'b', 'api_user': None}])
 	lines, failed = app.run_accounts(transport=httpx.MockTransport(lambda req: status(True)))
 	assert failed and len(lines) == 2 and '[完成]' in lines[1] and 'invalid-sensitive-value' not in str(lines)
+
+
+@pytest.mark.parametrize(
+	'account',
+	[
+		{'cookies': {'new_api_refresh': 'sid.secret'}},
+		{'cookies': 'other=1; new_api_refresh=sid.secret'},
+		{'new_api_refresh': 'sid.secret'},
+	],
+)
+def test_new_api_refresh_cookie_exchanges_for_bearer_and_omits_user_header(monkeypatch, account):
+	config(monkeypatch, [{**account, 'api_user': '99'}])
+	calls = []
+
+	def handle(request):
+		calls.append((request.method, request.url.path))
+		if request.url.path == '/api/user/auth/refresh':
+			assert request.method == 'POST'
+			assert request.headers['origin'] == 'https://anyrouter.top'
+			assert request.headers['referer'] == 'https://anyrouter.top/'
+			assert 'new_api_refresh=sid.secret' in request.headers.get('cookie', '')
+			return ok({'access_token': 'jwt_refreshed', 'user': {'id': 99}})
+		assert request.url.path == app.NEW_PATH
+		assert request.headers['authorization'] == 'Bearer jwt_refreshed'
+		assert 'new-api-user' not in request.headers
+		assert 'new_api_refresh' not in request.headers.get('cookie', '')
+		return status(True)
+
+	lines, failed = app.run_accounts(transport=httpx.MockTransport(handle))
+	assert not failed and '今日已签到' in lines[0]
+	assert calls == [('POST', '/api/user/auth/refresh'), ('GET', app.NEW_PATH)]
+
+
+@pytest.mark.parametrize(
+	'bad_status,payload',
+	[(401, {'success': False}), (200, {'success': True, 'data': {}})],
+)
+def test_new_api_refresh_failure_stops_before_checkin(monkeypatch, bad_status, payload):
+	config(monkeypatch, [{'cookies': {'new_api_refresh': 'expired.secret'}}])
+	calls = []
+
+	def handle(request):
+		calls.append((request.method, request.url.path))
+		return httpx.Response(bad_status, json=payload)
+
+	lines, failed = app.run_accounts(transport=httpx.MockTransport(handle))
+	assert failed and '刷新会话令牌失败' in lines[0]
+	assert 'expired.secret' not in str(lines)
+	assert calls == [('POST', '/api/user/auth/refresh')]
+
+
+@pytest.mark.parametrize('cookies', ['new_api_refresh=', 'other_new_api_refresh=value', {'new_api_refresh': ' '}])
+def test_blank_or_unrelated_refresh_cookie_is_rejected(monkeypatch, cookies):
+	config(monkeypatch, [{'cookies': cookies}])
+	lines, failed = app.run_accounts(transport=httpx.MockTransport(lambda req: pytest.fail('unexpected request')))
+	assert failed and lines[0].startswith('[失败]')
+
+
+def test_new_api_refresh_cookie_rejected_on_non_newapi_provider(monkeypatch):
+	config(
+		monkeypatch,
+		[{'provider': 'fork', 'cookies': {'new_api_refresh': 'secret.value'}}],
+		{'fork': {'domain': 'https://fork.example', 'kind': 'oneapi'}},
+	)
+	lines, failed = app.run_accounts(transport=httpx.MockTransport(lambda req: pytest.fail('unexpected request')))
+	assert failed and '仅支持 New API' in lines[0] and 'secret.value' not in str(lines)
+
+
+def test_new_api_pat_omits_redundant_api_user_header(monkeypatch):
+	config(monkeypatch, [{'token': 'pat_test', 'api_user': '42'}])
+
+	def handle(request):
+		assert request.headers['authorization'] == 'Bearer pat_test'
+		assert 'new-api-user' not in request.headers
+		return status(True)
+
+	lines, failed = app.run_accounts(transport=httpx.MockTransport(handle))
+	assert not failed and '今日已签到' in lines[0]
+
+
+def test_new_api_v1_password_login_uses_access_token_and_nested_user(monkeypatch):
+	config(monkeypatch, [{'email': 'alice@example.com', 'password': 'pw', 'api_user': '99'}])
+	calls = []
+
+	def handle(request):
+		calls.append((request.method, request.url.path))
+		if request.url.path == '/api/user/login':
+			assert json.loads(request.content) == {'username': 'alice@example.com', 'password': 'pw'}
+			return ok({'access_token': 'jwt_from_login', 'user': {'id': 99, 'username': 'alice'}})
+		assert request.url.path == app.NEW_PATH
+		assert request.headers['authorization'] == 'Bearer jwt_from_login'
+		assert 'new-api-user' not in request.headers
+		return status(True)
+
+	lines, failed = app.run_accounts(transport=httpx.MockTransport(handle))
+	assert not failed and '今日已签到' in lines[0]
+	assert calls == [('POST', '/api/user/login'), ('GET', app.NEW_PATH)]
+
+
+def test_new_api_v1_password_login_exchanges_refresh_cookie_when_token_omitted(monkeypatch):
+	config(monkeypatch, [{'username': 'bob', 'password': 'pw'}])
+	calls = []
+
+	def handle(request):
+		calls.append((request.method, request.url.path))
+		if request.url.path == '/api/user/login':
+			return httpx.Response(
+				200,
+				json={'success': True, 'data': {'user': {'id': 15}}},
+				headers={'Set-Cookie': 'new_api_refresh=sid.v1; Path=/api/user/auth/refresh; HttpOnly'},
+			)
+		if request.url.path == '/api/user/auth/refresh':
+			assert 'new_api_refresh=sid.v1' in request.headers.get('cookie', '')
+			return ok({'access_token': 'jwt_after_login'})
+		assert request.headers['authorization'] == 'Bearer jwt_after_login'
+		assert 'new-api-user' not in request.headers
+		return status(True)
+
+	lines, failed = app.run_accounts(transport=httpx.MockTransport(handle))
+	assert not failed and calls == [
+		('POST', '/api/user/login'),
+		('POST', '/api/user/auth/refresh'),
+		('GET', app.NEW_PATH),
+	]
+
+
+def test_new_api_v1_password_login_rejects_mismatched_user_id_and_nested_2fa(monkeypatch):
+	config(monkeypatch, [{'username': 'bob', 'password': 'pw', 'api_user': '7'}])
+	lines, failed = app.run_accounts(
+		transport=httpx.MockTransport(lambda req: ok({'access_token': 'jwt', 'user': {'id': 8}}))
+	)
+	assert failed and '账号 ID 未获确认' in lines[0]
+
+	config(monkeypatch, [{'username': 'bob', 'password': 'pw'}])
+	lines, failed = app.run_accounts(transport=httpx.MockTransport(lambda req: ok({'user': {'require_2fa': True}})))
+	assert failed and '双因素验证' in lines[0]
+
+
+def test_agentrouter_org_unlocked_when_proxy_is_configured(monkeypatch):
+	monkeypatch.setenv('CHECKIN_PROXY_URL', 'http://127.0.0.1:7890')
+	config(
+		monkeypatch,
+		[
+			{'provider': 'agentrouter-org', 'session': 'org-session', 'api_user': '7'},
+			{'provider': 'anyrouter', 'token': 'direct-token'},
+		],
+	)
+	seen_clients = []
+	real_client = httpx.Client
+
+	def fake_client(**kwargs):
+		seen_clients.append((kwargs.get('base_url'), kwargs.get('proxy'), kwargs.get('trust_env')))
+		kwargs.pop('proxy', None)
+
+		def handle(request):
+			if request.url.host == 'agentrouter.org':
+				assert request.headers['cookie'] == 'session=org-session'
+				assert request.headers['new-api-user'] == '7'
+				return ok({'id': 7})
+			return status(True)
+
+		return real_client(**kwargs, transport=httpx.MockTransport(handle))
+
+	monkeypatch.setattr(app.httpx, 'Client', fake_client)
+	lines, failed = app.run_accounts()
+	assert not failed and len(lines) == 2 and all(line.startswith('[完成]') for line in lines)
+	assert seen_clients == [
+		('https://agentrouter.org', 'http://127.0.0.1:7890', False),
+		('https://anyrouter.top', None, False),
+	]
+
+
+def test_optional_waf_cookies_injected_before_requests(monkeypatch):
+	monkeypatch.setenv('WAF_BYPASS_ENABLED', 'true')
+	config(monkeypatch, [{'token': 'pat_waf'}])
+	waf_calls = []
+
+	def fake_waf(login_url, cookie_names, *, use_proxy=False, timeout_ms=30_000):
+		waf_calls.append((login_url, tuple(cookie_names), use_proxy))
+		return {'acw_tc': 'waf1', 'cdn_sec_tc': 'waf2', 'acw_sc__v2': 'waf3'}
+
+	monkeypatch.setattr(app, 'fetch_waf_cookies', fake_waf)
+
+	def handle(request):
+		cookie_header = request.headers.get('cookie', '')
+		assert 'acw_tc=waf1' in cookie_header and 'acw_sc__v2=waf3' in cookie_header
+		assert request.headers['authorization'] == 'Bearer pat_waf'
+		return status(True)
+
+	lines, failed = app.run_accounts(transport=httpx.MockTransport(handle))
+	assert not failed and '今日已签到' in lines[0]
+	assert waf_calls == [('https://anyrouter.top/sign-in', ('acw_tc', 'cdn_sec_tc', 'acw_sc__v2'), False)]
+
+
+def test_waf_error_isolates_failing_account(monkeypatch):
+	config(
+		monkeypatch,
+		[{'provider': 'waf-site', 'token': 'a'}, {'provider': 'anyrouter', 'token': 'b'}],
+		{
+			'waf-site': {
+				'domain': 'https://waf.example',
+				'kind': 'newapi',
+				'bypass_method': 'waf_cookies',
+				'waf_cookie_names': ['acw_tc'],
+			}
+		},
+	)
+	monkeypatch.setattr(app, 'fetch_waf_cookies', lambda *a, **kw: (_ for _ in ()).throw(app.WafError('缺少 waf 依赖')))
+	lines, failed = app.run_accounts(transport=httpx.MockTransport(lambda req: status(True)))
+	assert failed and len(lines) == 2
+	assert lines[0].startswith('[失败]') and '缺少 waf 依赖' in lines[0]
+	assert lines[1].startswith('[完成]')
+
+
+def test_main_uses_full_channel_notification_and_appends_run_url(monkeypatch):
+	from utils.notify import notify
+
+	sent = []
+	monkeypatch.setenv('GITHUB_REPOSITORY', 'cosmosouo/APIauto-checkin')
+	monkeypatch.setenv('GITHUB_RUN_ID', '98765')
+	monkeypatch.setattr(
+		app, 'run_accounts', lambda **kwargs: (['[完成] anyrouter · ANYROUTER_ACCOUNTS[1]：今日已签到'], False)
+	)
+	monkeypatch.setattr(
+		notify, 'push_message', lambda title, content, msg_type='text': sent.append((title, content, msg_type))
+	)
+
+	assert app.main([]) == 0
+	assert len(sent) == 1
+	title, content, msg_type = sent[0]
+	assert title == '多平台签到' and msg_type == 'text'
+	assert '今日已签到' in content
+	assert 'https://github.com/cosmosouo/APIauto-checkin/actions/runs/98765' in content
