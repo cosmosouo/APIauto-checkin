@@ -63,6 +63,8 @@ jobs:
 
     - name: 诊断 AgentRouter 公开接口
       continue-on-error: true
+      env:
+        WAF_BYPASS_ENABLED: ${{ vars.WAF_BYPASS_ENABLED }}
       run: uv run python agentrouter_signin.py --diagnose
 
     - name: 诊断目标站点公开接口

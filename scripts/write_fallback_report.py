@@ -4,7 +4,11 @@ from __future__ import annotations
 
 import argparse
 import os
+import sys
 from pathlib import Path
+
+if __package__ in (None, ''):
+	sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from utils.report import run_url_from_env, write_checkin_report
 
