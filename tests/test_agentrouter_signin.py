@@ -116,3 +116,16 @@ def test_create_client_applies_waf_cookies_when_enabled(monkeypatch):
 		cookies = {cookie.name: cookie.value for cookie in client.cookies.jar}
 	assert cookies == {'acw_tc': 'waf1'}
 	assert calls == [('https://ps.air-outer.com/login', ('acw_tc',), False)]
+
+
+def test_aliyun_slider_challenge_reports_actionable_error():
+	def respond(request):
+		return httpx.Response(
+			200,
+			headers={'Content-Type': 'text/html'},
+			text='<!doctype html><meta name="aliyun_waf_aa" content="x"><script>aliyunCaptcha</script>',
+		)
+
+	with client_for(respond) as client:
+		with pytest.raises(agentrouter.AgentRouterError, match='阿里云滑块验证'):
+			agentrouter.request_data(client, 'GET', '/api/status', '公开接口')

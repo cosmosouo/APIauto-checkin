@@ -54,7 +54,7 @@ def _diagnose_public() -> None:
 					client.cookies.update(cookies)
 					response = client.get(domain + path, headers=BROWSER_HEADERS)
 				media = response.headers.get('content-type', '').split(';', 1)[0].strip().lower()
-			snippet = response.text[:3000].replace('\n', ' ').strip()
+			snippet = response.text[:600].replace('\n', ' ').strip()
 			detail = ''
 			if 'json' in media:
 				try:
@@ -73,6 +73,10 @@ def _diagnose_public() -> None:
 			print(f'[诊断] {name} ({domain}{path}): HTTP {response.status_code} {media}{detail}')
 			if (response.status_code != 200 or 'html' in media) and snippet:
 				print(f'  响应片段: {snippet}')
+			if 'aliyun_waf_aa' in response.text or 'aliyunCaptcha' in response.text:
+				print(
+					'  提示: 检测到阿里云滑块验证；GitHub 托管 Runner 直连被拦截，请为 AgentRouter 配置代理 Secrets 或使用自托管 Runner。'
+				)
 		except httpx.RequestError as error:
 			print(f'[诊断] {name} ({domain}{path}): 请求失败 ({type(error).__name__})')
 

@@ -83,6 +83,13 @@ def request_data(client: httpx.Client, method: str, path: str, phase: str, **kwa
 	media = response.headers.get('content-type', '').partition(';')[0].strip().lower()
 	challenged = response.headers.get('cf-mitigated', '').lower() == 'challenge'
 	verification_page = media == 'text/html' and b'CF_APP_WAF' in response.content[:65536]
+	slider_page = media == 'text/html' and (
+		b'aliyun_waf_aa' in response.content[:65536] or b'aliyunCaptcha' in response.content[:65536]
+	)
+	if slider_page:
+		raise AgentRouterError(
+			f'{phase}遇到阿里云滑块验证（HTTP {response.status_code}），请配置代理 Secrets 或使用自托管 Runner。'
+		)
 	if challenged or verification_page:
 		raise AgentRouterError(f'{phase}遇到站点访问校验（HTTP {response.status_code}）。')
 	if response.status_code != 200:

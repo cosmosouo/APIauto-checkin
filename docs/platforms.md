@@ -80,6 +80,7 @@
 - 默认使用内置纯 Python 求解器计算 `acw_sc__v2` Cookie，无需浏览器、无需许可证，GitHub 托管 Runner 可直接运行。
 - 如站点升级验证方式且 HTTP 求解失败，可配置仓库 Secret `CLOAKBROWSER_LICENSE_KEY`，工作流会自动安装可选 `cloakbrowser`（`uv sync --frozen --extra waf`）并缓存浏览器作为回退。
 - 也可在 `PROVIDERS` 中给指定站点设置 `"bypass_method":"waf_cookies"` 与 `waf_cookie_names`。
+- `agentrouter.org` 与 `ps.air-outer.com` 对 GitHub 托管 Runner 的出口 IP 会返回阿里云滑块验证页（`aliyun_waf_aa`），无法用 HTTP Cookie 求解；请配置上述代理 Secrets，或通过 `MULTI_CHECKIN_RUNNER_LABEL` 使用自托管 Runner。
 
 ## 定时调度、通知与失败日志导出
 
