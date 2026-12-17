@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 
 import httpx
+
+from utils.waf import WafError, fetch_waf_cookies
 
 SITES = (
 	('agentrouter-org', 'https://agentrouter.org', '/api/status'),
@@ -13,8 +16,13 @@ SITES = (
 	('xingchi', 'https://xingchiapi.com', '/'),
 )
 
+WAF_TARGETS = (
+	('agentrouter-org', 'https://agentrouter.org', '/login', ('acw_tc',), '/api/user/self'),
+	('anyrouter', 'https://anyrouter.top', '/sign-in', ('acw_tc', 'cdn_sec_tc', 'acw_sc__v2'), '/api/user/self'),
+)
 
-def main() -> int:
+
+def _diagnose_public() -> None:
 	for name, domain, path in SITES:
 		try:
 			with httpx.Client(
@@ -43,6 +51,40 @@ def main() -> int:
 				print(f'  响应片段: {snippet}')
 		except httpx.RequestError as error:
 			print(f'[诊断] {name} ({domain}{path}): 请求失败 ({type(error).__name__})')
+
+
+def _diagnose_waf() -> None:
+	for name, domain, login_path, cookie_names, check_path in WAF_TARGETS:
+		try:
+			cookies = fetch_waf_cookies(domain + login_path, cookie_names)
+		except WafError as error:
+			print(f'[WAF 诊断] {name}: {error}')
+			continue
+		print(f'[WAF 诊断] {name}: 已获取 {len(cookies)} 个 WAF Cookie（{", ".join(sorted(cookies))}）')
+		try:
+			with httpx.Client(
+				timeout=httpx.Timeout(15.0, connect=8.0), follow_redirects=False, trust_env=False
+			) as client:
+				client.cookies.update(cookies)
+				response = client.get(
+					domain + check_path,
+					headers={'Accept': 'application/json', 'Origin': domain, 'Referer': f'{domain}/'},
+				)
+			media = response.headers.get('content-type', '').split(';', 1)[0].strip().lower()
+			print(f'[WAF 诊断] {name}: {check_path} -> HTTP {response.status_code} {media}')
+			if 'json' in media:
+				print(f'  响应片段: {response.text[:160]}')
+		except httpx.RequestError as error:
+			print(f'[WAF 诊断] {name}: 携带 Cookie 请求失败 ({type(error).__name__})')
+
+
+def main(argv: list[str] | None = None) -> int:
+	parser = argparse.ArgumentParser(description='目标签到站点公开接口与 WAF 诊断')
+	parser.add_argument('--waf', action='store_true', help='额外测试 CloakBrowser 获取 WAF Cookie 后的访问效果')
+	args = parser.parse_args(argv)
+	_diagnose_public()
+	if args.waf:
+		_diagnose_waf()
 	return 0
 
 

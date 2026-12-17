@@ -10,6 +10,11 @@ on:
         required: false
         default: true
         type: boolean
+      diagnose_waf:
+        description: 仅诊断 WAF Cookie 获取（会安装可选 CloakBrowser，不执行账号签到）
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -63,6 +68,47 @@ jobs:
     - name: 诊断目标站点公开接口
       continue-on-error: true
       run: uv run python scripts/diagnose_sites.py
+
+  diagnose-waf:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.diagnose_waf }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+    - uses: actions/checkout@v6
+      with:
+        persist-credentials: false
+
+    - uses: actions/setup-python@v6
+      with:
+        python-version: '3.11'
+
+    - uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b
+
+    - name: 缓存 UV 依赖
+      uses: actions/cache@v5
+      with:
+        path: ~/.cache/uv
+        key: ${{ runner.os }}-uv-waf-${{ hashFiles('pyproject.toml', 'uv.lock') }}
+        restore-keys: |
+          ${{ runner.os }}-uv-waf-
+          ${{ runner.os }}-uv-
+
+    - name: 安装 WAF 可选依赖
+      run: uv sync --frozen --extra waf
+
+    - name: 缓存 CloakBrowser 二进制
+      uses: actions/cache@v5
+      with:
+        path: ~/.cloakbrowser
+        key: ${{ runner.os }}-cloakbrowser-v1
+        restore-keys: |
+          ${{ runner.os }}-cloakbrowser-
+
+    - name: 安装 CloakBrowser
+      run: uv run --frozen --extra waf python -m cloakbrowser install
+
+    - name: 诊断 WAF Cookie 获取
+      run: uv run --frozen --extra waf python scripts/diagnose_sites.py --waf
 
   signin:
     name: 多平台多账号签到
