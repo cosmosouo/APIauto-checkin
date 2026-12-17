@@ -459,8 +459,8 @@ def run_accounts(*, scheduled=False, transport=None, details_out: list[dict[str,
 				if site.use_proxy and not proxy_url:
 					host = (httpx.URL(site.domain).host or '').rstrip('.')
 					message = f'{host} 需要代理，未配置 CHECKIN_PROXY_URL。'
-					lines.append(f'[跳过] {label}：{message}')
-					record(site.name, site.domain, '', 'skipped', message)
+					lines.append(f'[失败] {label}：{message}')
+					record(site.name, site.domain, '', 'failed', message)
 					failed = True
 					continue
 				auth = credentials(row)

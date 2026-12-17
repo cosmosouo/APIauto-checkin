@@ -246,7 +246,7 @@ def test_existing_credentials_do_not_follow_domain_overrides(monkeypatch, provid
 		),
 	],
 )
-def test_proxy_required_domain_is_skipped_before_sending_credentials(monkeypatch, provider, auth, providers):
+def test_proxy_required_domain_fails_before_sending_credentials(monkeypatch, provider, auth, providers):
 	blocked = {'provider': provider, **auth}
 	active = {'provider': 'agentrouter', 'session': 'direct-session', 'api_user': '7'}
 	config(monkeypatch, [blocked, active], providers)
@@ -259,7 +259,7 @@ def test_proxy_required_domain_is_skipped_before_sending_credentials(monkeypatch
 
 	lines, failed = app.run_accounts(transport=httpx.MockTransport(handle))
 	assert calls == [('GET', 'https://ps.air-outer.com/api/user/self')]
-	assert failed and len(lines) == 2 and lines[0].startswith('[跳过]') and lines[1].startswith('[完成]')
+	assert failed and len(lines) == 2 and lines[0].startswith('[失败]') and lines[1].startswith('[完成]')
 	assert 'agentrouter.org 需要代理' in lines[0] and 'org-secret' not in str(lines)
 
 
