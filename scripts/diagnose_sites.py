@@ -12,7 +12,13 @@ if __package__ in (None, ''):
 
 import httpx
 
-from utils.waf import WafError, fetch_acw_cookies, fetch_waf_cookies
+from utils.waf import BROWSER_ACCEPT_LANGUAGE, BROWSER_USER_AGENT, WafError, fetch_acw_cookies, fetch_waf_cookies
+
+BROWSER_HEADERS = {
+	'Accept': 'application/json, text/plain, */*',
+	'Accept-Language': BROWSER_ACCEPT_LANGUAGE,
+	'User-Agent': BROWSER_USER_AGENT,
+}
 
 SITES = (
 	('agentrouter-org', 'https://agentrouter.org', '/api/status'),
@@ -34,7 +40,7 @@ def _diagnose_public() -> None:
 			with httpx.Client(
 				timeout=httpx.Timeout(15.0, connect=8.0), follow_redirects=False, trust_env=False
 			) as client:
-				response = client.get(domain + path, headers={'Accept': 'application/json'})
+				response = client.get(domain + path, headers=BROWSER_HEADERS)
 			media = response.headers.get('content-type', '').split(';', 1)[0].strip().lower()
 			if 'html' in media and 'arg1' in response.text:
 				try:
@@ -46,7 +52,7 @@ def _diagnose_public() -> None:
 					timeout=httpx.Timeout(15.0, connect=8.0), follow_redirects=False, trust_env=False
 				) as client:
 					client.cookies.update(cookies)
-					response = client.get(domain + path, headers={'Accept': 'application/json'})
+					response = client.get(domain + path, headers=BROWSER_HEADERS)
 				media = response.headers.get('content-type', '').split(';', 1)[0].strip().lower()
 			snippet = response.text[:3000].replace('\n', ' ').strip()
 			detail = ''

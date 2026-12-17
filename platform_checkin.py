@@ -21,7 +21,7 @@ from utils.newapi import (
 )
 from utils.proxy import get_proxy_server
 from utils.report import failure_export_hint, run_url_from_env, write_checkin_report
-from utils.waf import WafError, fetch_waf_cookies
+from utils.waf import BROWSER_ACCEPT_LANGUAGE, BROWSER_USER_AGENT, WafError, fetch_waf_cookies
 
 NEW_PATH = '/api/user/checkin'
 AGENTROUTER_ORG_HOST = 'agentrouter.org'
@@ -483,7 +483,9 @@ def run_accounts(*, scheduled=False, transport=None, details_out: list[dict[str,
 					'base_url': site.domain,
 					'headers': {
 						'Accept': 'application/json',
+						'Accept-Language': BROWSER_ACCEPT_LANGUAGE,
 						'Origin': str(httpx.URL(site.domain).copy_with(path='/')).rstrip('/'),
+						'User-Agent': BROWSER_USER_AGENT,
 					},
 					'timeout': httpx.Timeout(20.0, connect=8.0),
 					'follow_redirects': False,

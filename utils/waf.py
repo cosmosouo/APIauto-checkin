@@ -59,9 +59,10 @@ _ACW_SC_V2_ORDER = (
 	0x24,
 )
 _ACW_ARG1_PATTERN = re.compile(r"arg1\s*=\s*['\"]([0-9A-Fa-f]{40})['\"]")
-_BROWSER_USER_AGENT = (
+BROWSER_USER_AGENT = (
 	'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 )
+BROWSER_ACCEPT_LANGUAGE = 'zh-CN,zh;q=0.9,en;q=0.8'
 
 _WAF_READY_JS = """() => {
 	const text = document.body?.innerText || '';
@@ -127,8 +128,8 @@ def fetch_acw_cookies(
 		'trust_env': False,
 		'headers': {
 			'Accept': 'text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8',
-			'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
-			'User-Agent': _BROWSER_USER_AGENT,
+			'Accept-Language': BROWSER_ACCEPT_LANGUAGE,
+			'User-Agent': BROWSER_USER_AGENT,
 		},
 	}
 	if transport is not None:

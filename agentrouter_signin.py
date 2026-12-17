@@ -7,6 +7,8 @@ from decimal import Decimal
 import httpx
 from dotenv import load_dotenv
 
+from utils.waf import BROWSER_ACCEPT_LANGUAGE, BROWSER_USER_AGENT
+
 SITE_ORIGIN = 'https://ps.air-outer.com'
 
 
@@ -52,7 +54,13 @@ def create_client() -> httpx.Client:
 		timeout=httpx.Timeout(25.0, connect=10.0),
 		trust_env=False,
 		follow_redirects=False,
-		headers={'Accept': 'application/json', 'Origin': SITE_ORIGIN, 'Referer': f'{SITE_ORIGIN}/login'},
+		headers={
+			'Accept': 'application/json',
+			'Accept-Language': BROWSER_ACCEPT_LANGUAGE,
+			'Origin': SITE_ORIGIN,
+			'Referer': f'{SITE_ORIGIN}/login',
+			'User-Agent': BROWSER_USER_AGENT,
+		},
 	)
 	if os.getenv('WAF_BYPASS_ENABLED', '').strip().lower() in {'1', 'true', 'yes', 'on'}:
 		try:
