@@ -1,6 +1,7 @@
 name: 星驰自动签到
 on:
   schedule:
+    # 每日两次：北京时间 12:00（UTC 04:00）与 00:00（UTC 16:00）
     - cron: '0 4,16 * * *'
   workflow_dispatch:
     inputs:
@@ -57,6 +58,8 @@ jobs:
     env:
       PYTHONIOENCODING: utf-8
       PYTHONUNBUFFERED: 1
+      CHECKIN_LOG_DIR: checkin_logs
+      CHECKIN_ARTIFACT_NAME: checkin-logs-xingchi
     steps:
     - uses: actions/checkout@v6
       with:
@@ -110,6 +113,28 @@ jobs:
         BARK_KEY: ${{ secrets.BARK_KEY }}
         BARK_SERVER: ${{ secrets.BARK_SERVER }}
       run: uv run python xingchi_checkin.py
+
+    - name: 导出签到明细日志
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: checkin-logs-xingchi-${{ github.run_id }}-${{ github.run_attempt }}
+        path: checkin_logs/
+        if-no-files-found: ignore
+        retention-days: 30
+
+    - name: 写入签到结果摘要
+      if: always()
+      run: |
+        echo "## 星驰签到明细（Run ${{ github.run_id }}）" >> "$GITHUB_STEP_SUMMARY"
+        if [ -f checkin_logs/checkin-report.md ]; then
+          cat checkin_logs/checkin-report.md >> "$GITHUB_STEP_SUMMARY"
+        else
+          echo "未生成明细报告，请查看运行日志。" >> "$GITHUB_STEP_SUMMARY"
+        fi
+        echo "" >> "$GITHUB_STEP_SUMMARY"
+        echo "- Artifact: \`checkin-logs-xingchi-${{ github.run_id }}-${{ github.run_attempt }}\`" >> "$GITHUB_STEP_SUMMARY"
+        echo "- 运行详情: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}" >> "$GITHUB_STEP_SUMMARY"
 
     - name: 保存星驰加密会话
       if: ${{ always() && (steps.xingchi.outcome == 'success' || steps.xingchi.outcome == 'failure') }}

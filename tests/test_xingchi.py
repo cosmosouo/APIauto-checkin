@@ -355,14 +355,22 @@ def test_cloud_requires_state_key(monkeypatch):
 		xc.state_store()
 
 
-def test_cli_failure_has_nonzero_exit_and_safe_output(monkeypatch, capsys):
+def test_cli_failure_has_nonzero_exit_and_safe_output(monkeypatch, capsys, tmp_path):
 	monkeypatch.setattr(xc, 'load_dotenv', lambda: None)
 	monkeypatch.setenv('XINGCHI_ACCOUNTS', 'PRIVATE_CONFIGURATION')
+	monkeypatch.setenv('CHECKIN_LOG_DIR', str(tmp_path / 'logs'))
+	monkeypatch.setenv('GITHUB_REPOSITORY', 'owner/checkin')
+	monkeypatch.setenv('GITHUB_RUN_ID', '12345')
 	assert xc.main(['--no-notify']) == 1
-	assert 'PRIVATE_CONFIGURATION' not in capsys.readouterr().out
+	output = capsys.readouterr().out
+	assert 'PRIVATE_CONFIGURATION' not in output
+	assert (tmp_path / 'logs' / 'checkin-report.json').exists()
+	assert (tmp_path / 'logs' / 'checkin-report.md').exists()
+	assert '失败明细日志' in output
+	assert 'checkin-logs-xingchi-12345' in output
 
 
-def test_cli_uses_existing_notification_channel(monkeypatch, store, account):
+def test_cli_uses_existing_notification_channel(monkeypatch, store, account, tmp_path):
 	from utils.notify import notify
 
 	sent = []
@@ -370,6 +378,7 @@ def test_cli_uses_existing_notification_channel(monkeypatch, store, account):
 	monkeypatch.setenv('XINGCHI_ACCOUNTS', '[{"auth_token":"example"}]')
 	monkeypatch.setenv('GITHUB_REPOSITORY', 'owner/checkin')
 	monkeypatch.setenv('GITHUB_RUN_ID', '12345')
+	monkeypatch.setenv('CHECKIN_LOG_DIR', str(tmp_path / 'logs'))
 	monkeypatch.setattr(xc, 'state_store', lambda: store)
 	monkeypatch.setattr(
 		xc,
@@ -380,3 +389,5 @@ def test_cli_uses_existing_notification_channel(monkeypatch, store, account):
 	assert xc.main([]) == 0
 	assert sent[0][0] == '星驰 API 签到'
 	assert 'https://github.com/owner/checkin/actions/runs/12345' in sent[0][1]
+	assert (tmp_path / 'logs' / 'checkin-report.json').exists()
+	assert '失败明细日志' not in sent[0][1]

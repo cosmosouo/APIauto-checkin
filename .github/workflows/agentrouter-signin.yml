@@ -1,6 +1,7 @@
 name: 多平台自动签到（AgentRouter、New API、One API）
 on:
   schedule:
+    # 每日两次：北京时间 12:00（UTC 04:00）与 00:00（UTC 16:00）
     - cron: '0 4,16 * * *'
   workflow_dispatch:
     inputs:
@@ -49,6 +50,7 @@ jobs:
         uv run --frozen pytest
         tests/test_agentrouter_signin.py
         tests/test_platform_checkin.py
+        tests/test_report.py
         tests/test_singbox.py
         tests/test_softether.py
         tests/test_waf.py
@@ -57,6 +59,10 @@ jobs:
     - name: 诊断 AgentRouter 公开接口
       continue-on-error: true
       run: uv run python agentrouter_signin.py --diagnose
+
+    - name: 诊断目标站点公开接口
+      continue-on-error: true
+      run: uv run python scripts/diagnose_sites.py
 
   signin:
     name: 多平台多账号签到
@@ -68,6 +74,8 @@ jobs:
     env:
       PYTHONIOENCODING: utf-8
       PYTHONUNBUFFERED: 1
+      CHECKIN_LOG_DIR: checkin_logs
+      CHECKIN_ARTIFACT_NAME: checkin-logs-multi
     steps:
     - uses: actions/checkout@v6
       with:
@@ -150,8 +158,12 @@ jobs:
       run: bash scripts/setup_proxy.sh
 
     - name: 执行已配置的账号
+      id: checkin
       env:
         AGENTROUTER_ACCOUNTS: ${{ secrets.AGENTROUTER_ACCOUNTS }}
+        AGENTROUTER_ORG_ACCOUNTS: ${{ secrets.AGENTROUTER_ORG_ACCOUNTS }}
+        ANYROUTER_TOP_ACCOUNTS: ${{ secrets.ANYROUTER_TOP_ACCOUNTS }}
+        HAJIMINBLD_ACCOUNTS: ${{ secrets.HAJIMINBLD_ACCOUNTS }}
         ANYROUTER_ACCOUNTS: ${{ secrets.ANYROUTER_ACCOUNTS }}
         PROVIDERS: ${{ secrets.PROVIDERS }}
         AGENTROUTER_SCHEDULE_ENABLED: ${{ vars.AGENTROUTER_SCHEDULE_ENABLED }}
@@ -179,6 +191,28 @@ jobs:
         else
           uv run --frozen python platform_checkin.py ${{ github.event_name == 'schedule' && '--scheduled' || '' }}
         fi
+
+    - name: 导出签到明细日志
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: checkin-logs-multi-${{ github.run_id }}-${{ github.run_attempt }}
+        path: checkin_logs/
+        if-no-files-found: ignore
+        retention-days: 30
+
+    - name: 写入签到结果摘要
+      if: always()
+      run: |
+        echo "## 多平台签到明细（Run ${{ github.run_id }}）" >> "$GITHUB_STEP_SUMMARY"
+        if [ -f checkin_logs/checkin-report.md ]; then
+          cat checkin_logs/checkin-report.md >> "$GITHUB_STEP_SUMMARY"
+        else
+          echo "未生成明细报告，请查看运行日志。" >> "$GITHUB_STEP_SUMMARY"
+        fi
+        echo "" >> "$GITHUB_STEP_SUMMARY"
+        echo "- Artifact: \`checkin-logs-multi-${{ github.run_id }}-${{ github.run_attempt }}\`" >> "$GITHUB_STEP_SUMMARY"
+        echo "- 运行详情: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}" >> "$GITHUB_STEP_SUMMARY"
 
     - name: 停止代理
       if: always()

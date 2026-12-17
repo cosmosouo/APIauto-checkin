@@ -1,27 +1,44 @@
 # APIauto-checkin
 
-星驰、AgentRouter、AnyRouter 和提供签到接口的 New API、One API 站点自动签到，支持每站多账号、按需代理与可选 WAF 绕过，以及 9 种渠道的汇总通知。
+星驰（`xingchiapi.com`）、AgentRouter（`agentrouter.org`）、AnyRouter（`anyrouter.top`）与 Star API（`api.hajiminbld.xyz`）等多平台、多账号自动签到。支持每日两次自动调度（北京时间 12:00 和 00:00）、Telegram 及全渠道汇总通知、可选 WAF 绕过、三层按需代理与可导出失败明细日志。
 
-## 星驰 GitHub Actions
+## 已内置站点
 
-1. 在仓库的 **Settings → Secrets and variables → Actions** 中配置 `XINGCHI_ACCOUNTS` 和 `XINGCHI_STATE_KEY`。[星驰配置说明](docs/xingchi.md)
-2. 如需通知，配置任意支持的通知渠道 Secret（如 `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID`、邮箱、钉钉、飞书、企微、PushPlus、Server 酱、Gotify、Bark）。[Telegram 配置说明](docs/telegram.md)
-3. 在 **Actions → 星驰自动签到 → Run workflow** 手动运行。勾选 `validate_only` 可仅运行离线测试。[查看签到工作流](https://github.com/cosmosouo/APIauto-checkin/actions/workflows/checkin.yml)
+| 站点 | 内置 Provider | 账号 Secret（任选其一） | 默认调度 |
+| --- | --- | --- | --- |
+| `https://xingchiapi.com/` | `xingchi`（`xingchi_checkin.py`） | `XINGCHI_ACCOUNTS` + `XINGCHI_STATE_KEY` | 北京时间 00:00 & 12:00 |
+| `https://agentrouter.org` | `agentrouter-org` | `AGENTROUTER_ORG_ACCOUNTS`（或 `ANYROUTER_ACCOUNTS` 中 `"provider":"agentrouter-org"`） | 北京时间 00:00 & 12:00 |
+| `https://anyrouter.top` | `anyrouter` | `ANYROUTER_TOP_ACCOUNTS`（或 `ANYROUTER_ACCOUNTS` 中 `"provider":"anyrouter"`） | 北京时间 00:00 & 12:00 |
+| `https://api.hajiminbld.xyz/` | `hajiminbld` | `HAJIMINBLD_ACCOUNTS`（或 `ANYROUTER_ACCOUNTS` 中 `"provider":"hajiminbld"`） | 北京时间 00:00 & 12:00 |
 
-星驰按北京时间每天 **00:00** 和 **12:00** 调度。仓库变量 `CHECKIN_SCHEDULE_ENABLED` 设为 `true` 启用定时运行，设为 `false` 暂停。
+> 注：`https://api.hajiminbld.xyz/`（Star API，New API v1.0）已在代码中内置支持；若站点管理后台暂未开启签到功能，检查结果会明确提示“站点未启用签到功能”，站点开启后无需修改代码即可自动签到。
 
-## AgentRouter、New API 和 One API
+## GitHub Actions 部署
 
-- `anyrouter` 默认对接 New API v1.0（`/api/user/checkin`），支持面板访问令牌 `token`、`new_api_refresh` 刷新 Cookie 换短期 Bearer 令牌、旧版 `session` 以及 New API v1.0 / 旧版账号密码登录。
-- `agentrouter` 直连 `https://ps.air-outer.com`；`agentrouter-org` 对应 `https://agentrouter.org`（默认启用代理），在仓库 Secrets 中任选配置 `SOFTETHER_VPN_CONFIG`、`PROXY_SUBSCRIPTION_URL` 或 `PROXY_SHARE_LINKS` 即可自动建立本地代理通道执行。
-- 如站点触发 ESA/Tengine WAF 返回 HTML，可按需开启可选 `waf` 扩展依赖（CloakBrowser），在仓库变量中设 `WAF_BYPASS_ENABLED=true` 或在 `PROVIDERS` 中为指定站点配置 `"bypass_method":"waf_cookies"`；未启用时保持零浏览器依赖快速运行。
-- [多平台配置、代理与 WAF 说明](docs/platforms.md) · [AgentRouter 账号配置](docs/agentrouter.md)
+1. 在仓库 **Settings → Secrets and variables → Actions → Secrets** 中配置：
+   - 星驰：`XINGCHI_ACCOUNTS`、`XINGCHI_STATE_KEY`。[星驰配置说明](docs/xingchi.md)
+   - 站点账号：`AGENTROUTER_ORG_ACCOUNTS`、`ANYROUTER_TOP_ACCOUNTS`、`HAJIMINBLD_ACCOUNTS`（或统一写入 `ANYROUTER_ACCOUNTS` 并指定 `provider`）。[多平台配置说明](docs/platforms.md)
+   - Telegram 通知：`TELEGRAM_BOT_TOKEN`、`TELEGRAM_CHAT_ID`（也支持 SMTP 邮箱、钉钉、飞书、企微、PushPlus、Server 酱、Gotify、Bark 全部 9 种渠道）。[Telegram 配置说明](docs/telegram.md)
+2. 在 **Settings → Secrets and variables → Actions → Variables** 中确认：
+   - `CHECKIN_SCHEDULE_ENABLED=true`（星驰定时开关）
+   - `MULTI_CHECKIN_SCHEDULE_ENABLED=true`（多平台定时开关）
+   - `WAF_BYPASS_ENABLED=true`（为 `anyrouter.top` 和 `agentrouter.org` 按需启用 CloakBrowser 获取 WAF Cookie；不涉及 WAF 时不会安装浏览器依赖）
+   - 如启用 `agentrouter-org` 需要代理，在 Secrets 中配置 `PROXY_SHARE_LINKS`、`PROXY_SUBSCRIPTION_URL` 或 `SOFTETHER_VPN_CONFIG` 任意一项。
+3. 两个工作流均按北京时间 **12:00（UTC 04:00）** 和 **00:00（UTC 16:00）** 自动调度（`cron: '0 4,16 * * *'`），也可在 **Actions** 页面手动运行 `workflow_dispatch`（勾选 `validate_only` 仅做离线测试与公开接口诊断）。
 
-在 **Actions → 多平台自动签到 → Run workflow** 勾选 `validate_only` 可运行离线测试和公开接口诊断，取消勾选会执行账号任务。定时按北京时间每天 00:00 和 12:00 调度。
+## 失败日志导出明细
+
+- 每次运行都会在 `checkin_logs/` 下生成：
+  - `checkin-report.json`（结构化结果，包含时间、站点、域名、脱敏账号、状态、错误信息、运行链接）
+  - `checkin-report.md`（可直接阅读的 Markdown 报告，含失败明细）
+- GitHub Actions 会在每次运行后自动上传 Artifact（保留 30 天）：
+  - 多平台：`checkin-logs-multi-<run_id>-<run_attempt>`
+  - 星驰：`checkin-logs-xingchi-<run_id>-<run_attempt>`
+- 运行摘要页（Step Summary）会直接展示 `checkin-report.md` 内容；Telegram 推送在有失败时会附带失败明细日志路径与 Artifact 名称。
 
 ## 本地运行
 
-参考 `.env.example` 将账号配置填入 `.env`，再运行以下命令：
+参考 `.env.example` 将账号配置填入 `.env`，再运行：
 
 ```bash
 uv sync --frozen
@@ -29,7 +46,7 @@ uv run python xingchi_checkin.py
 uv run python platform_checkin.py
 ```
 
-如需本地启用可选 CloakBrowser WAF 绕过：
+需要 WAF 绕过时：
 
 ```bash
 uv sync --frozen --extra waf
@@ -37,6 +54,6 @@ uv run --extra waf python -m cloakbrowser install
 uv run --extra waf python platform_checkin.py
 ```
 
-使用 `uv run python xingchi_checkin.py --query --no-notify` 可以查询星驰签到状态并关闭通知。[会话与本地运行说明](docs/xingchi.md)
+使用 `uv run python xingchi_checkin.py --query --no-notify` 可仅查询星驰状态并关闭通知。[会话与本地运行说明](docs/xingchi.md)
 
 项目源自 [millylee/anyrouter-check-in](https://github.com/millylee/anyrouter-check-in)，按仓库中的许可证分发。[许可证](LICENSE)

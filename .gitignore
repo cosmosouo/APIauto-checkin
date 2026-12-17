@@ -13,5 +13,6 @@ balance_hash.txt
 checkin_screenshots
 .state/
 .runtime/
+checkin_logs/
 
 .DS_Store

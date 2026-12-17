@@ -7,20 +7,28 @@ import platform_checkin as app
 
 
 @pytest.fixture(autouse=True)
-def isolated(monkeypatch):
+def isolated(monkeypatch, tmp_path):
 	for name in (
 		'ANYROUTER_ACCOUNTS',
 		'AGENTROUTER_ACCOUNTS',
+		'AGENTROUTER_ORG_ACCOUNTS',
+		'ANYROUTER_TOP_ACCOUNTS',
+		'HAJIMINBLD_ACCOUNTS',
 		'PROVIDERS',
 		'AGENTROUTER_SCHEDULE_ENABLED',
 		'CHECKIN_PROXY_URL',
 		'WAF_BYPASS_ENABLED',
 		'GITHUB_REPOSITORY',
 		'GITHUB_RUN_ID',
+		'GITHUB_RUN_ATTEMPT',
+		'GITHUB_SERVER_URL',
+		'CHECKIN_LOG_DIR',
+		'CHECKIN_ARTIFACT_NAME',
 		'TELEGRAM_BOT_TOKEN',
 		'TELEGRAM_CHAT_ID',
 	):
 		monkeypatch.delenv(name, raising=False)
+	monkeypatch.setenv('CHECKIN_LOG_DIR', str(tmp_path / 'checkin_logs'))
 	monkeypatch.setattr(app, 'load_dotenv', lambda: None)
 
 
@@ -561,3 +569,116 @@ def test_main_uses_full_channel_notification_and_appends_run_url(monkeypatch):
 	assert title == '多平台签到' and msg_type == 'text'
 	assert '今日已签到' in content
 	assert 'https://github.com/cosmosouo/APIauto-checkin/actions/runs/98765' in content
+
+
+def test_builtin_hajiminbld_provider_configuration():
+	provider = app.provider_for('hajiminbld', {})
+	assert provider.domain == 'https://api.hajiminbld.xyz'
+	assert provider.kind == 'newapi'
+	assert provider.signin == '/api/user/checkin'
+	assert provider.profile == '/api/user/self'
+	assert provider.use_proxy is False
+	assert provider.bypass_method is None
+
+
+@pytest.mark.parametrize(
+	('env_key', 'domain', 'auth'),
+	[
+		('AGENTROUTER_ORG_ACCOUNTS', 'agentrouter.org', {'token': 't1'}),
+		('ANYROUTER_TOP_ACCOUNTS', 'anyrouter.top', {'token': 't2'}),
+		('HAJIMINBLD_ACCOUNTS', 'api.hajiminbld.xyz', {'token': 't3'}),
+	],
+)
+def test_dedicated_site_account_secrets(monkeypatch, env_key, domain, auth):
+	monkeypatch.setenv('CHECKIN_PROXY_URL', 'http://127.0.0.1:7890')
+	monkeypatch.setenv(env_key, json.dumps([auth]))
+	calls = []
+
+	def handle(request):
+		calls.append((request.url.host, request.url.path, request.headers.get('authorization')))
+		if request.url.host == 'agentrouter.org':
+			return ok({'id': 7})
+		return status(True)
+
+	lines, failed = app.run_accounts(transport=httpx.MockTransport(handle))
+	assert not failed and len(lines) == 1 and lines[0].startswith('[完成]')
+	assert all(call[0] == domain for call in calls)
+	assert all(call[2] == f'Bearer {auth["token"]}' for call in calls)
+
+
+@pytest.mark.parametrize('env_key', ['AGENTROUTER_ORG_ACCOUNTS', 'ANYROUTER_TOP_ACCOUNTS', 'HAJIMINBLD_ACCOUNTS'])
+def test_dedicated_site_secrets_reject_wrong_provider(monkeypatch, env_key):
+	monkeypatch.setenv(env_key, json.dumps([{'provider': 'agentrouter', 'token': 'secret-token'}]))
+	lines, failed = app.run_accounts(transport=httpx.MockTransport(lambda req: pytest.fail('unexpected request')))
+	assert failed and '专用账号配置只接受' in lines[0] and 'secret-token' not in str(lines)
+
+
+def test_agentrouter_org_password_login_uses_relogin_flow(monkeypatch):
+	monkeypatch.setenv('CHECKIN_PROXY_URL', 'http://127.0.0.1:7890')
+	monkeypatch.setenv('AGENTROUTER_ORG_ACCOUNTS', json.dumps([{'username': 'u', 'password': 'p'}]))
+	calls = []
+	sessions = iter(('initial', 'renewed'))
+
+	def handle(request):
+		calls.append((request.url.host, request.method, request.url.path))
+		assert request.url.host == 'agentrouter.org'
+		if request.url.path == '/api/status':
+			return ok({'quota_per_unit': 500_000, 'turnstile_check': False})
+		if request.url.path == '/api/user/login':
+			return httpx.Response(
+				200,
+				json={'success': True, 'data': {'id': 9, 'checked_in': True}},
+				headers={'Set-Cookie': f'session={next(sessions)}; Path=/; Secure; HttpOnly'},
+			)
+		if request.url.path == '/api/user/logout':
+			return httpx.Response(200, json={'success': True})
+		assert request.url.path == '/api/user/self'
+		return ok({'id': 9, 'quota': 1_000_000})
+
+	lines, failed = app.run_accounts(transport=httpx.MockTransport(handle))
+	assert not failed and '已完成退出重登并确认新会话' in lines[0]
+	assert calls == [
+		('agentrouter.org', 'GET', '/api/status'),
+		('agentrouter.org', 'POST', '/api/user/login'),
+		('agentrouter.org', 'GET', '/api/user/logout'),
+		('agentrouter.org', 'POST', '/api/user/login'),
+		('agentrouter.org', 'GET', '/api/user/self'),
+	]
+
+
+def test_run_accounts_records_structured_details_and_main_exports_failure_report(monkeypatch, tmp_path):
+	monkeypatch.setenv('CHECKIN_LOG_DIR', str(tmp_path / 'logs'))
+	monkeypatch.setenv('CHECKIN_ARTIFACT_NAME', 'checkin-logs-multi')
+	monkeypatch.setenv('GITHUB_REPOSITORY', 'cosmosouo/APIauto-checkin')
+	monkeypatch.setenv('GITHUB_RUN_ID', '555')
+	monkeypatch.setenv('GITHUB_RUN_ATTEMPT', '2')
+	monkeypatch.setenv('HAJIMINBLD_ACCOUNTS', json.dumps([{'name': 'star', 'token': 'bad-token'}]))
+	monkeypatch.setenv('ANYROUTER_TOP_ACCOUNTS', json.dumps([{'name': 'main', 'token': 'good-token'}]))
+
+	def handle(request):
+		if request.url.host == 'api.hajiminbld.xyz':
+			return httpx.Response(403, json={'success': False, 'message': 'ACCESS_TOKEN_SCOPE_DENIED'})
+		return status(True)
+
+	real_client = httpx.Client
+	monkeypatch.setattr(app.httpx, 'Client', lambda **kwargs: real_client(transport=httpx.MockTransport(handle)))
+	from utils.notify import notify
+
+	sent = []
+	monkeypatch.setattr(notify, 'push_message', lambda title, content, msg_type='text': sent.append((title, content)))
+
+	assert app.main([]) == 1
+	report_json = tmp_path / 'logs' / 'checkin-report.json'
+	report_md = tmp_path / 'logs' / 'checkin-report.md'
+	assert report_json.exists() and report_md.exists()
+	payload = json.loads(report_json.read_text(encoding='utf-8'))
+	assert payload['total'] == 2 and payload['failed'] == 1
+	assert payload['run_url'] == 'https://github.com/cosmosouo/APIauto-checkin/actions/runs/555'
+	by_provider = {entry['provider']: entry for entry in payload['entries']}
+	assert by_provider['hajiminbld']['status'] == 'failed'
+	assert by_provider['anyrouter']['status'] == 'success'
+	md = report_md.read_text(encoding='utf-8')
+	assert '失败明细' in md and 'api.hajiminbld.xyz' in md and 'bad-token' not in md
+	assert len(sent) == 1
+	assert '失败明细日志' in sent[0][1]
+	assert 'checkin-logs-multi-555-2' in sent[0][1]

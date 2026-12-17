@@ -15,6 +15,8 @@ import httpx
 from cryptography.fernet import Fernet, InvalidToken
 from dotenv import load_dotenv
 
+from utils.report import failure_export_hint, run_url_from_env, write_checkin_report
+
 API_BASE = 'https://api.xingchiapi.com/api/v1'
 STATUS_PATH = '/user/checkin?timezone=Asia%2FShanghai'
 ROOT = Path(__file__).resolve().parent
@@ -329,10 +331,24 @@ def main(argv=None):
 		results = [{'name': '星驰配置', 'status': 'failed', 'message': str(error)}]
 	lines = [f'星驰签到 · {datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M:%S")}']
 	lines.extend(f'[{result["status"]}] {result["name"]}: {result["message"]}' for result in results)
-	repository = os.getenv('GITHUB_REPOSITORY', '').strip()
-	run_id = os.getenv('GITHUB_RUN_ID', '').strip()
-	if repository and run_id:
-		lines.append(f'运行详情：https://github.com/{repository}/actions/runs/{run_id}')
+	run_url = run_url_from_env()
+	if run_url:
+		lines.append(f'运行详情：{run_url}')
+	details = [
+		{
+			'provider': 'xingchi',
+			'domain': 'https://api.xingchiapi.com',
+			'account': result['name'],
+			'status': result['status'],
+			'message': result['message'],
+		}
+		for result in results
+	]
+	report_paths = write_checkin_report('星驰 API 签到', details, run_url=run_url)
+	export_hint = failure_export_hint(details, report_paths=report_paths, default_prefix='checkin-logs-xingchi')
+	if export_hint:
+		lines.append(export_hint)
+	lines.append(f'明细报告：{report_paths["markdown"]}（JSON: {report_paths["json"]}）')
 	message = '\n'.join(lines)
 	print(message)
 	if not arguments.no_notify:

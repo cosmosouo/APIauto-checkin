@@ -20,6 +20,7 @@ from utils.newapi import (
 	execute_new_api_checkin,
 )
 from utils.proxy import get_proxy_server
+from utils.report import failure_export_hint, run_url_from_env, write_checkin_report
 from utils.waf import WafError, fetch_waf_cookies
 
 NEW_PATH = '/api/user/checkin'
@@ -37,7 +38,21 @@ BUILTINS: dict[str, dict[str, Any]] = {
 		'login_path': '/login',
 		'use_proxy': True,
 	},
+	'hajiminbld': {'domain': 'https://api.hajiminbld.xyz', 'kind': 'newapi', 'login_path': '/login'},
 }
+DEDICATED_ACCOUNT_ENV: dict[str, str] = {
+	'AGENTROUTER_ACCOUNTS': 'agentrouter',
+	'AGENTROUTER_ORG_ACCOUNTS': 'agentrouter-org',
+	'ANYROUTER_TOP_ACCOUNTS': 'anyrouter',
+	'HAJIMINBLD_ACCOUNTS': 'hajiminbld',
+}
+ACCOUNT_ENV_ORDER: tuple[tuple[str, str], ...] = (
+	('AGENTROUTER_ACCOUNTS', 'agentrouter'),
+	('AGENTROUTER_ORG_ACCOUNTS', 'agentrouter-org'),
+	('ANYROUTER_TOP_ACCOUNTS', 'anyrouter'),
+	('HAJIMINBLD_ACCOUNTS', 'hajiminbld'),
+	('ANYROUTER_ACCOUNTS', 'anyrouter'),
+)
 
 
 class CheckinError(ValueError):
@@ -311,7 +326,7 @@ def check_account(client, site, auth):
 
 	if auth.method == 'password':
 		if (
-			site.name == 'agentrouter'
+			site.name in ('agentrouter', 'agentrouter-org')
 			and site.kind == 'profile'
 			and site.profile == '/api/user/self'
 			and site.login == '/api/user/login'
@@ -394,29 +409,42 @@ def read_config(key, expected):
 	return value
 
 
-def run_accounts(*, scheduled=False, transport=None):
+def run_accounts(*, scheduled=False, transport=None, details_out: list[dict[str, Any]] | None = None):
+	def record(provider: str, domain: str, account: str, status: str, message: str) -> None:
+		if details_out is not None:
+			details_out.append(
+				{'provider': provider, 'domain': domain, 'account': account, 'status': status, 'message': message}
+			)
+
 	lines, seen = [], set()
 	failed = False
 	try:
 		definitions = read_config('PROVIDERS', dict)
 	except CheckinError as error:
+		record('config', '', 'PROVIDERS', 'failed', str(error))
 		return [str(error)], True
-	for key, default in [('AGENTROUTER_ACCOUNTS', 'agentrouter'), ('ANYROUTER_ACCOUNTS', 'anyrouter')]:
+	for key, default in ACCOUNT_ENV_ORDER:
 		try:
 			accounts = read_config(key, list)
 		except CheckinError as error:
 			lines.append(str(error))
+			record('config', '', key, 'failed', str(error))
 			failed = True
 			continue
 		for index, row in enumerate(accounts, 1):
 			label = f'{key}[{index}]'
+			site_name = default
+			site_domain = ''
+			account_name = ''
 			try:
 				if not isinstance(row, dict):
 					raise CheckinError('账号必须为 JSON 对象。')
 				name = row.get('provider', default)
-				if key == 'AGENTROUTER_ACCOUNTS' and name != 'agentrouter':
-					raise CheckinError('专用账号配置只接受 agentrouter。')
+				if key in DEDICATED_ACCOUNT_ENV and name != DEDICATED_ACCOUNT_ENV[key]:
+					raise CheckinError(f'专用账号配置只接受 {DEDICATED_ACCOUNT_ENV[key]}。')
+				site_name = name
 				site = provider_for(name, definitions)
+				site_domain = site.domain
 				label = f'{site.name} · {key}[{index}]'
 				if (
 					scheduled
@@ -424,11 +452,14 @@ def run_accounts(*, scheduled=False, transport=None):
 					and os.getenv('AGENTROUTER_SCHEDULE_ENABLED', '').lower() == 'false'
 				):
 					lines.append(f'[跳过] {label}：该站点已暂停定时运行。')
+					record(site.name, site.domain, '', 'skipped', '该站点已暂停定时运行。')
 					continue
 				proxy_url = get_proxy_server(use_proxy=site.use_proxy)
 				if site.use_proxy and not proxy_url:
 					host = (httpx.URL(site.domain).host or '').rstrip('.')
-					lines.append(f'[跳过] {label}：{host} 需要代理，未配置 CHECKIN_PROXY_URL。')
+					message = f'{host} 需要代理，未配置 CHECKIN_PROXY_URL。'
+					lines.append(f'[跳过] {label}：{message}')
+					record(site.name, site.domain, '', 'skipped', message)
 					failed = True
 					continue
 				auth = credentials(row)
@@ -436,6 +467,7 @@ def run_accounts(*, scheduled=False, transport=None):
 				if isinstance(display, str) and display.strip():
 					display = display.replace(auth.secret, '***')
 					label += ' · ' + ' '.join(''.join(c if c.isprintable() else ' ' for c in display).split())[:64]
+					account_name = ' '.join(''.join(c if c.isprintable() else ' ' for c in display).split())[:64]
 				identity = (
 					site.domain,
 					site.signin or site.profile,
@@ -443,6 +475,7 @@ def run_accounts(*, scheduled=False, transport=None):
 				)
 				if identity in seen:
 					lines.append(f'[跳过] {label}：重复账号配置。')
+					record(site.name, site.domain, account_name, 'skipped', '重复账号配置。')
 					continue
 				seen.add(identity)
 				client_kwargs: dict[str, Any] = {
@@ -462,12 +495,16 @@ def run_accounts(*, scheduled=False, transport=None):
 				with httpx.Client(**client_kwargs) as client:
 					message = check_account(client, site, auth)
 				lines.append(f'[完成] {label}：{message}')
+				record(site.name, site.domain, account_name, 'success', message)
 			except (CheckinError, agentrouter.AgentRouterError) as error:
 				failed = True
 				lines.append(f'[失败] {label}：{error}')
+				record(site_name, site_domain, account_name, 'failed', str(error))
 			except (httpx.HTTPError, httpx.InvalidURL, UnicodeError):
 				failed = True
-				lines.append(f'[失败] {label}：网络或请求格式异常，请核对站点记录。')
+				message = '网络或请求格式异常，请核对站点记录。'
+				lines.append(f'[失败] {label}：{message}')
+				record(site_name, site_domain, account_name, 'failed', message)
 	return lines, failed
 
 
@@ -477,16 +514,36 @@ def main(argv=None):
 	parser.add_argument('--no-notify', action='store_true', help='关闭通知')
 	args = parser.parse_args(argv)
 	load_dotenv()
-	lines, failed = run_accounts(scheduled=args.scheduled)
+	details: list[dict[str, Any]] = []
+	lines, failed = run_accounts(scheduled=args.scheduled, details_out=details)
+	run_url = run_url_from_env()
 	if not lines:
-		print('未配置账号，请设置 ANYROUTER_ACCOUNTS 或 AGENTROUTER_ACCOUNTS。')
+		message = (
+			'未配置账号，请设置 ANYROUTER_ACCOUNTS、AGENTROUTER_ACCOUNTS、AGENTROUTER_ORG_ACCOUNTS、'
+			'ANYROUTER_TOP_ACCOUNTS 或 HAJIMINBLD_ACCOUNTS。'
+		)
+		print(message)
+		details.append(
+			{
+				'provider': 'config',
+				'domain': '',
+				'account': '',
+				'status': 'skipped' if args.scheduled else 'failed',
+				'message': message,
+			}
+		)
+		report_paths = write_checkin_report('多平台签到', details, run_url=run_url)
+		print(f'明细报告已导出：{report_paths["markdown"]}（JSON: {report_paths["json"]}）')
 		return int(not args.scheduled)
 	timestamp = datetime.now(timezone(timedelta(hours=8))).strftime('%Y-%m-%d %H:%M:%S')
 	output_lines = [f'多平台签到 · {timestamp}', *lines]
-	repository = os.getenv('GITHUB_REPOSITORY', '').strip()
-	run_id = os.getenv('GITHUB_RUN_ID', '').strip()
-	if repository and run_id:
-		output_lines.append(f'运行详情：https://github.com/{repository}/actions/runs/{run_id}')
+	if run_url:
+		output_lines.append(f'运行详情：{run_url}')
+	report_paths = write_checkin_report('多平台签到', details, run_url=run_url)
+	export_hint = failure_export_hint(details, report_paths=report_paths, default_prefix='checkin-logs-multi')
+	if export_hint:
+		output_lines.append(export_hint)
+	output_lines.append(f'明细报告：{report_paths["markdown"]}（JSON: {report_paths["json"]}）')
 	message = '\n'.join(output_lines)
 	print(message)
 	if not args.no_notify:
