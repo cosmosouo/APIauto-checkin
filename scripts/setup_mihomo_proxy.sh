@@ -61,8 +61,42 @@ proxy-groups:
     interval: 300
     tolerance: 150
     lazy: false
-    proxies: []
 EOF
+	if ! python3 - "${PROXY_DIR}/proxies.yaml" <<'PY' >> config.yaml
+import re
+import sys
+from pathlib import Path
+
+lines = Path(sys.argv[1]).read_text(encoding='utf-8').splitlines()
+try:
+	start = next(index for index, line in enumerate(lines) if re.fullmatch(r'\s*proxies:\s*', line))
+except StopIteration:
+	raise SystemExit('Missing top-level proxies: list')
+names = []
+for line in lines[start + 1 :]:
+	if line and not line[0].isspace():
+		break
+	match = re.match(r'\s*-\s*(?:name:\s*|\{\s*name:\s*)(.*?)(?:\s*,|\s*\}|\s*$)', line)
+	if not match:
+		continue
+	name = match.group(1).strip()
+	if name[:1] in {'\'', '"'}:
+		if len(name) < 2 or name[-1] != name[0]:
+			raise SystemExit('Invalid quoted proxy name')
+		name = name[1:-1]
+	if not name or '\x00' in name or '\n' in name or '\r' in name:
+		raise SystemExit('Invalid proxy name')
+	names.append(name)
+if not names:
+	raise SystemExit('No proxy names found')
+print('    proxies:')
+for name in names:
+	print(f'      - {name!r}')
+PY
+	then
+		echo "[FAILED] Could not read proxy names from PROXY_MIHOMO_CONFIG"
+		exit 1
+	fi
 	if ! "${MIHOMO_BIN}" -t -d "${PROXY_DIR}" -f config.yaml > validation.log 2>&1; then
 		echo "[FAILED] Invalid static Mihomo configuration; check the proxies YAML"
 		tail -n 20 validation.log

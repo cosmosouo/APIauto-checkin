@@ -167,9 +167,41 @@ def test_mihomo_static_config_is_embedded_without_subscription_url():
 	assert 'printf \'%s\\n\' "${PROXY_MIHOMO_CONFIG}" > proxies.yaml' in source
 	assert "grep -Eq '^[[:space:]]*proxies:[[:space:]]*$' proxies.yaml" in source
 	assert 'cat proxies.yaml >> config.yaml' in source
-	assert '    proxies: []' in source
+	assert "print('    proxies:')" in source
 	assert '    use: []' not in source
 	assert '-t -d "${PROXY_DIR}" -f config.yaml' in source
+
+
+@pytest.mark.skipif(os.name == 'nt' or not shutil.which('bash'), reason='requires POSIX bash')
+def test_mihomo_static_config_populates_proxy_group(tmp_path):
+	script = Path(__file__).resolve().parents[1] / 'scripts' / 'setup_mihomo_proxy.sh'
+	bin_dir = tmp_path / 'bin'
+	bin_dir.mkdir()
+	(bin_dir / 'curl').write_text('#!/bin/sh\nif [[ "$*" == *generate_204* ]]; then exit 0; fi\nprintf archive\n')
+	(bin_dir / 'curl').chmod(0o755)
+	(bin_dir / 'gunzip').write_text('#!/bin/sh\nexit 0\n')
+	(bin_dir / 'gunzip').chmod(0o755)
+	(bin_dir / 'chmod').write_text('#!/bin/sh\nexit 0\n')
+	(bin_dir / 'chmod').chmod(0o755)
+	env_file = tmp_path / 'github.env'
+	env = dict(
+		os.environ,
+		PATH=f'{bin_dir}:{os.environ["PATH"]}',
+		RUNNER_TEMP=str(tmp_path),
+		GITHUB_ENV=str(env_file),
+		PROXY_MIHOMO_CONFIG=(
+			'proxies:\n'
+			'  - {name: "香港 节点", server: node.example.com, port: 10011, type: ss, '
+			'cipher: aes-128-gcm, password: secret, plugin: obfs}\n'
+		),
+	)
+	result = subprocess.run(['bash', str(script)], env=env, capture_output=True, text=True)
+	assert result.returncode == 0, result.stdout + result.stderr
+	config = (tmp_path / 'config.yaml').read_text(encoding='utf-8')
+	assert "      - '香港 节点'" in config
+	assert 'use: []' not in config
+	assert 'secret' not in result.stdout + result.stderr
+	assert 'CHECKIN_PROXY_URL=http://127.0.0.1:7890' in env_file.read_text()
 
 
 @pytest.mark.skipif(os.name == 'nt' or not shutil.which('bash'), reason='requires POSIX bash')
