@@ -242,7 +242,7 @@ jobs:
         PROXY_MIHOMO_CONFIG: ${{ secrets.PROXY_MIHOMO_CONFIG }}
         PROXY_SUBSCRIPTION_URL: ${{ secrets.PROXY_SUBSCRIPTION_URL }}
         PROXY_SHARE_LINKS: ${{ secrets.PROXY_SHARE_LINKS }}
-        PROXY_TEST_URL: https://www.google.com/generate_204
+        PROXY_TEST_URL: ${{ vars.PROXY_TEST_URL || 'https://agentrouter.org/api/status' }}
         MIHOMO_VERSION: v1.19.27
         SINGBOX_VERSION: v1.14.1
         PROXY_REQUIRED: false
