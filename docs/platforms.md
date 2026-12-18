@@ -9,7 +9,7 @@
 | `anyrouter`（省略时的默认值） | `https://anyrouter.top` | 否 | 查询 New API 当日签到状态，尚未签到时提交一次 |
 | `agentrouter` | `https://ps.air-outer.com` | 否 | 原有账号密码流程登录、退出、重登并核对账号；令牌或 session 读取已认证账号资料 |
 | `agentrouter-org` | `https://agentrouter.org` | 是 | 通过代理访问站点并读取账号资料 / 执行登录签到（支持令牌、session 或账号密码）；未配置代理时跳过并报错 |
-| `hajiminbld` | `https://api.hajiminbld.xyz` | 否 | 按 New API v1 协议查询 `/api/user/checkin` 状态并在未签到时提交一次 |
+| `hajiminbld` | `https://api.hajiminbld.xyz` | 否 | 按 New API v1 协议查询 `/api/user/checkin` 状态并在未签到时提交一次；站点未启用签到时记录为跳过，不计为失败 |
 
 其他自定义站点可通过 `PROVIDERS` Secret 定义。
 

@@ -11,14 +11,14 @@
 | `https://anyrouter.top` | `anyrouter` | `ANYROUTER_TOP_ACCOUNTS`（或 `ANYROUTER_ACCOUNTS` 中 `"provider":"anyrouter"`） | 北京时间 00:00 & 12:00 |
 | `https://api.hajiminbld.xyz/` | `hajiminbld` | `HAJIMINBLD_ACCOUNTS`（或 `ANYROUTER_ACCOUNTS` 中 `"provider":"hajiminbld"`） | 北京时间 00:00 & 12:00 |
 
-> 注：`https://api.hajiminbld.xyz/`（Star API，New API v1.0）已在代码中内置支持；若站点管理后台暂未开启签到功能，检查结果会明确提示“站点未启用签到功能”，站点开启后无需修改代码即可自动签到。
+> 注：`https://api.hajiminbld.xyz/`（Star API，New API v1.0）已在代码中内置支持；若站点管理后台暂未开启签到功能，会按“跳过”记录并提示“站点未启用签到功能”，不会导致工作流失败；站点开启后无需修改代码即可自动签到。
 
 ## 四站点部署注意
 
 - **星驰 `xingchiapi.com`**：`XINGCHI_ACCOUNTS` 与 `XINGCHI_STATE_KEY` 配置后即可自动签到，结果推送 Telegram 并上传明细报告。
 - **AnyRouter `anyrouter.top`**：GitHub 托管 Runner 会收到 `acw_sc__v2` 挑战，工作流内置纯 Python 求解器已可自动通过（无需许可证）；配置 `ANYROUTER_TOP_ACCOUNTS`（推荐面板 PAT，也支持 `new_api_refresh` Cookie 或账号密码）后即可签到。站点当前 `checkin_enabled=true`。
 - **AgentRouter `agentrouter.org` / `ps.air-outer.com`**：GitHub 托管 Runner 的出口 IP 会触发阿里云滑块验证，无法靠 HTTP 求解。请配置代理 Secret（`PROXY_MIHOMO_CONFIG`、`PROXY_SHARE_LINKS`、`PROXY_SUBSCRIPTION_URL` 或 `SOFTETHER_VPN_CONFIG` 任意一项），或通过 `MULTI_CHECKIN_RUNNER_LABEL` 使用自托管 Runner；`agentrouter-org` 默认走代理，`agentrouter` 可在 `PROVIDERS` 中设置 `{"agentrouter":{"use_proxy":true}}`。未配置代理时账号会以“需要代理”记录到失败明细。FlClash 带 `obfs` 的 SS 节点推荐将 `proxies:` 节点段保存为 `PROXY_MIHOMO_CONFIG`，无需开放订阅下载。
-- **Star API `api.hajiminbld.xyz`**：公开接口当前返回 `checkin_enabled=false`（站点尚未开启签到功能）。配置 `HAJIMINBLD_ACCOUNTS` 后，站点开启签到即会自动执行；未开启期间会明确记录为“站点未启用签到功能”。
+- **Star API `api.hajiminbld.xyz`**：公开接口当前返回 `checkin_enabled=false`（站点尚未开启签到功能）。配置 `HAJIMINBLD_ACCOUNTS` 后，站点开启签到即会自动执行；未开启期间会记录为“跳过（站点未启用签到功能）”，不计入失败，也不会使工作流失败。
 - 账号凭据只放在仓库 Secrets 中；每次运行（含失败）都会生成 `checkin_logs/checkin-report.json` / `.md` 并上传 Artifact，Telegram 推送也会附带失败明细与 Artifact 名称。
 
 ## GitHub Actions 部署

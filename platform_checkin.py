@@ -60,6 +60,10 @@ class CheckinError(ValueError):
 	pass
 
 
+class CheckinSkipped(CheckinError):
+	pass
+
+
 def _waf_bypass_enabled() -> bool:
 	return os.getenv('WAF_BYPASS_ENABLED', '').strip().lower() in {'1', 'true', 'yes', 'on'}
 
@@ -391,6 +395,8 @@ def check_account(client, site, auth):
 	url = site.domain + site.signin
 	if site.kind == 'newapi':
 		result = execute_new_api_checkin(client, url, headers)
+		if result.state == 'skipped':
+			raise CheckinSkipped(result.message)
 		if not result.success:
 			raise CheckinError(result.message)
 		return result.message
@@ -499,6 +505,9 @@ def run_accounts(*, scheduled=False, transport=None, details_out: list[dict[str,
 					message = check_account(client, site, auth)
 				lines.append(f'[完成] {label}：{message}')
 				record(site.name, site.domain, account_name, 'success', message)
+			except CheckinSkipped as error:
+				lines.append(f'[跳过] {label}：{error}')
+				record(site_name, site_domain, account_name, 'skipped', str(error))
 			except (CheckinError, agentrouter.AgentRouterError) as error:
 				failed = True
 				lines.append(f'[失败] {label}：{error}')

@@ -12,7 +12,7 @@ NEW_API_REFRESH_COOKIE_NAME = 'new_api_refresh'
 
 @dataclass(frozen=True)
 class CheckinResult:
-	state: Literal['awarded', 'already_checked', 'confirmed', 'failed']
+	state: Literal['awarded', 'already_checked', 'confirmed', 'skipped', 'failed']
 	message: str
 
 	@property
@@ -121,6 +121,8 @@ def execute_new_api_checkin(client: httpx.Client, url: str, headers: dict) -> Ch
 	headers = {**headers, 'Accept': 'application/json'}
 	checked, reason = _read_status(client, url, headers)
 	if checked is None:
+		if reason.startswith('站点未启用'):
+			return CheckinResult('skipped', reason)
 		return CheckinResult('failed', f'预检失败，未发送签到请求。{reason}')
 	if checked:
 		return CheckinResult('already_checked', '今日已签到')
@@ -138,7 +140,9 @@ def execute_new_api_checkin(client: httpx.Client, url: str, headers: dict) -> Ch
 				return CheckinResult('awarded', f'{day} 签到成功，获得 {quota} 额度')
 			reason = '提交响应缺少有效的签到日期或奖励'
 		# These responses explicitly deny the write or require a user action.
-		if response.status_code in (401, 403, 404, 429) or reason.startswith(('站点要求', '站点未启用')):
+		if reason.startswith('站点未启用'):
+			return CheckinResult('skipped', reason)
+		if response.status_code in (401, 403, 404, 429) or reason.startswith('站点要求'):
 			return CheckinResult('failed', reason)
 
 	checked, read_reason = _read_status(client, url, headers)

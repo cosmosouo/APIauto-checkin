@@ -105,7 +105,6 @@ def test_uncertain_post_only_rechecks_status(monkeypatch):
 		httpx.Response(429),
 		httpx.Response(200, text='<html>verify</html>'),
 		ok({'enabled': True, 'stats': {}}),
-		ok({'enabled': False}),
 		httpx.Response(200, json={'success': False, 'message': 'Turnstile required'}),
 	],
 )
@@ -119,6 +118,50 @@ def test_preflight_stops_before_a_write(monkeypatch, response):
 
 	lines, failed = app.run_accounts(transport=httpx.MockTransport(handle))
 	assert failed and calls == [('GET', 'anyrouter.top')] and 'private-token' not in str(lines)
+
+
+def test_disabled_newapi_site_is_skipped_before_a_write(monkeypatch):
+	config(monkeypatch, [{'provider': 'hajiminbld', 'token': 'secret-token'}])
+	details = []
+	calls = []
+
+	def handle(request):
+		calls.append((request.method, request.url.host))
+		return ok({'enabled': False})
+
+	lines, failed = app.run_accounts(
+		transport=httpx.MockTransport(handle),
+		details_out=details,
+	)
+	assert not failed
+	assert calls == [('GET', 'api.hajiminbld.xyz')]
+	assert len(lines) == 1 and lines[0].startswith('[跳过]')
+	assert '站点未启用签到功能' in lines[0]
+	assert details[0]['status'] == 'skipped'
+	assert 'secret-token' not in str(lines)
+
+
+def test_disabled_newapi_site_is_skipped_when_reported_by_post(monkeypatch):
+	config(monkeypatch, [{'provider': 'hajiminbld', 'token': 'secret-token'}])
+	details = []
+	calls = []
+
+	def handle(request):
+		calls.append(request.method)
+		if request.method == 'GET':
+			return status(False)
+		return httpx.Response(200, json={'success': False, 'message': 'check-in feature is not enabled'})
+
+	lines, failed = app.run_accounts(
+		transport=httpx.MockTransport(handle),
+		details_out=details,
+	)
+	assert not failed
+	assert calls == ['GET', 'POST']
+	assert len(lines) == 1 and lines[0].startswith('[跳过]')
+	assert '站点未启用签到功能' in lines[0]
+	assert details[0]['status'] == 'skipped'
+	assert 'secret-token' not in str(lines)
 
 
 @pytest.mark.parametrize(
@@ -591,6 +634,31 @@ def test_main_uses_full_channel_notification_and_appends_run_url(monkeypatch):
 	assert title == '多平台签到' and msg_type == 'text'
 	assert '今日已签到' in content
 	assert 'https://github.com/cosmosouo/APIauto-checkin/actions/runs/98765' in content
+
+
+def test_main_reports_disabled_site_as_skipped_without_failure(monkeypatch, tmp_path):
+	monkeypatch.setenv('CHECKIN_LOG_DIR', str(tmp_path / 'logs'))
+	monkeypatch.setenv('HAJIMINBLD_ACCOUNTS', json.dumps([{'name': 'Star API', 'token': 'secret-token'}]))
+	real_client = httpx.Client
+	monkeypatch.setattr(
+		app.httpx,
+		'Client',
+		lambda **kwargs: real_client(transport=httpx.MockTransport(lambda request: ok({'enabled': False}))),
+	)
+	from utils.notify import notify
+
+	sent = []
+	monkeypatch.setattr(notify, 'push_message', lambda title, content, msg_type='text': sent.append((title, content)))
+
+	assert app.main([]) == 0
+	payload = json.loads((tmp_path / 'logs' / 'checkin-report.json').read_text(encoding='utf-8'))
+	assert payload['total'] == 1 and payload['failed'] == 0
+	assert payload['entries'][0]['status'] == 'skipped'
+	assert '站点未启用签到功能' in payload['entries'][0]['message']
+	markdown = (tmp_path / 'logs' / 'checkin-report.md').read_text(encoding='utf-8')
+	assert '站点未启用签到功能' in markdown and '失败明细' not in markdown
+	assert len(sent) == 1 and '失败明细日志' not in sent[0][1]
+	assert 'secret-token' not in sent[0][1]
 
 
 def test_builtin_hajiminbld_provider_configuration():
