@@ -61,7 +61,17 @@ proxy-groups:
     interval: 300
     tolerance: 150
     lazy: false
-    use: []
+    proxies: []
+EOF
+	if ! "${MIHOMO_BIN}" -t -d "${PROXY_DIR}" -f config.yaml > validation.log 2>&1; then
+		echo "[FAILED] Invalid static Mihomo configuration; check the proxies YAML"
+		tail -n 20 validation.log
+		exit 1
+	fi
+	cat >> config.yaml <<EOF
+
+rules:
+  - MATCH,CHECKIN
 EOF
 elif [[ -n "${PROXY_SUBSCRIPTION_URL:-}" ]]; then
 	cat >> config.yaml <<EOF

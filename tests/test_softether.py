@@ -167,6 +167,9 @@ def test_mihomo_static_config_is_embedded_without_subscription_url():
 	assert 'printf \'%s\\n\' "${PROXY_MIHOMO_CONFIG}" > proxies.yaml' in source
 	assert "grep -Eq '^[[:space:]]*proxies:[[:space:]]*$' proxies.yaml" in source
 	assert 'cat proxies.yaml >> config.yaml' in source
+	assert '    proxies: []' in source
+	assert '    use: []' not in source
+	assert '-t -d "${PROXY_DIR}" -f config.yaml' in source
 
 
 @pytest.mark.skipif(os.name == 'nt' or not shutil.which('bash'), reason='requires POSIX bash')
