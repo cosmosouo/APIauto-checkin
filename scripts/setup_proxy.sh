@@ -2,9 +2,10 @@
 # 代理入口：按优先级选择后端。
 #
 #   1. SOFTETHER_VPN_CONFIG -> SoftEther VPN
-#   2. PROXY_SUBSCRIPTION_URL -> mihomo 订阅
-#   3. PROXY_SHARE_LINKS -> sing-box 分享链接
-#   4. CHECKIN_PROXY_URL -> 使用已有代理；均为空则直连
+#   2. PROXY_MIHOMO_CONFIG -> mihomo 本地节点
+#   3. PROXY_SUBSCRIPTION_URL -> mihomo 订阅
+#   4. PROXY_SHARE_LINKS -> sing-box 分享链接
+#   5. CHECKIN_PROXY_URL -> 使用已有代理；均为空则直连
 #
 # 其它环境变量见 setup_mihomo_proxy.sh / setup_singbox_proxy.sh。
 
@@ -15,6 +16,11 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [[ -n "${SOFTETHER_VPN_CONFIG:-}" ]]; then
 	echo '[INFO] Using SOFTETHER_VPN_CONFIG (highest priority)'
 	exec bash "${SCRIPT_DIR}/setup_softether_proxy.sh"
+fi
+
+if [[ -n "${PROXY_MIHOMO_CONFIG:-}" ]]; then
+	echo '[INFO] Using PROXY_MIHOMO_CONFIG; no subscription download is required'
+	exec bash "${SCRIPT_DIR}/setup_mihomo_proxy.sh"
 fi
 
 if [[ -n "${PROXY_SUBSCRIPTION_URL:-}" ]]; then

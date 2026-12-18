@@ -66,12 +66,20 @@
 
 ## 代理配置（可选）
 
-多平台工作流通过 `scripts/setup_proxy.sh` 统一管理三层代理，按优先级单选第一个非空 Secret（命中后不降级），结束后执行 `scripts/stop_proxy.sh` 清理：
+多平台工作流通过 `scripts/setup_proxy.sh` 统一管理代理，按优先级单选第一个非空 Secret（命中后不降级），结束后执行 `scripts/stop_proxy.sh` 清理：
 
 1. `SOFTETHER_VPN_CONFIG`：SoftEther 导出的完整 `.vpn` 原文（独立 network namespace fail-closed 隔离）。
-2. `PROXY_SUBSCRIPTION_URL`：Clash/Mihomo 订阅链接。
-3. `PROXY_SHARE_LINKS`：节点分享链接（`vless://`、`vmess://`、`trojan://`、`ss://`、`hy2://`、`hysteria2://`、`socks://`、`http://`、`https://`），由 `sing-box` `urltest` 自动选节点。
-4. 本地可直接设置 `CHECKIN_PROXY_URL=http://127.0.0.1:7890`。
+2. `PROXY_MIHOMO_CONFIG`：FlClash/Clash 配置中的顶层 `proxies:` 节点列表原文，用 Mihomo 直接启动，**不会请求订阅链接**，支持 `obfs` 等 Mihomo 节点插件。
+3. `PROXY_SUBSCRIPTION_URL`：Clash/Mihomo 订阅链接，每次运行都需要下载订阅。
+4. `PROXY_SHARE_LINKS`：节点分享链接（`vless://`、`vmess://`、`trojan://`、`ss://`、`hy2://`、`hysteria2://`、`socks://`、`http://`、`https://`），由 `sing-box` `urltest` 自动选节点；带 `obfs` 等插件的 SS 节点请改用 `PROXY_MIHOMO_CONFIG`。
+5. 本地可直接设置 `CHECKIN_PROXY_URL=http://127.0.0.1:7890`。
+
+`PROXY_MIHOMO_CONFIG` 只接受 `proxies:` 及其节点列表，不要粘贴订阅 URL、FlClash 应用设置或其他顶层配置。例如：
+
+```yaml
+proxies:
+  - {name: "香港节点", server: "node.example.com", port: 10011, type: ss, cipher: aes-128-gcm, password: "替换为节点密码", plugin: obfs, plugin-opts: {mode: http, host: "替换为插件主机"}, udp: false}
+```
 
 ## WAF Cookie 自动获取（按需启用）
 

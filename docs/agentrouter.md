@@ -2,7 +2,7 @@
 
 AgentRouter 提供两个内置入口：
 - `agentrouter`：直连 `https://ps.air-outer.com`，无需配置代理。使用账号密码时，脚本先检查公开接口，然后登录、退出并重新登录，再读取新会话的用户信息和余额。
-- `agentrouter-org`：对应 `https://agentrouter.org`，默认启用代理（`use_proxy=true`）。在仓库 Secrets 中配置 `SOFTETHER_VPN_CONFIG`、`PROXY_SUBSCRIPTION_URL` 或 `PROXY_SHARE_LINKS`（或本地设置 `CHECKIN_PROXY_URL`）后即可自动通过代理签到；未配置代理时会在发出请求前跳过并提示原因。支持令牌、session 与账号密码（账号密码同样走退出重登确认流程）。
+- `agentrouter-org`：对应 `https://agentrouter.org`，默认启用代理（`use_proxy=true`）。在仓库 Secrets 中配置 `SOFTETHER_VPN_CONFIG`、`PROXY_MIHOMO_CONFIG`、`PROXY_SUBSCRIPTION_URL` 或 `PROXY_SHARE_LINKS`（或本地设置 `CHECKIN_PROXY_URL`）后即可自动通过代理签到；未配置代理时会在发出请求前跳过并提示原因。支持令牌、session 与账号密码（账号密码同样走退出重登确认流程）。FlClash 的 `obfs` 节点使用 `PROXY_MIHOMO_CONFIG`，无需开放订阅下载。
 
 站点登录响应中的 `checked_in` 可能在同一天的多次登录中均为 `true`。通知里的余额是站点当前返回的金额，新增额度以站点记录为准。运行结果会通过仓库中已配置的全部通知渠道发送，并在 `checkin_logs/checkin-report.md` / `checkin-report.json` 导出明细日志（GitHub Actions 会自动上传 Artifact）。
 

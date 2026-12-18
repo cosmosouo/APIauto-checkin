@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # 通过 mihomo 拉取订阅、启动本地代理并探测可用节点。
 # 环境变量:
-#   PROXY_SUBSCRIPTION_URL  订阅链接（必填才启用）
+#   PROXY_SUBSCRIPTION_URL  订阅链接；PROXY_MIHOMO_CONFIG  本地 proxies YAML（二选一）
 #   PROXY_TEST_URL          探测目标，默认 https://www.google.com/generate_204
 #   PROXY_REQUIRED          true 时探测失败则退出 1
 #   PROXY_PORT              本地 mixed-port，默认 7890
 
 set -euo pipefail
 
-if [[ -z "${PROXY_SUBSCRIPTION_URL:-}" ]]; then
-	echo "[INFO] PROXY_SUBSCRIPTION_URL not set, skip proxy setup"
+if [[ -z "${PROXY_SUBSCRIPTION_URL:-}" && -z "${PROXY_MIHOMO_CONFIG:-}" ]]; then
+	echo "[INFO] Mihomo subscription/config not set, skip proxy setup"
 	exit 0
 fi
 
@@ -43,6 +43,28 @@ ipv6: false
 mode: rule
 log-level: warning
 unified-delay: true
+EOF
+
+if [[ -n "${PROXY_MIHOMO_CONFIG:-}" ]]; then
+	printf '%s\n' "${PROXY_MIHOMO_CONFIG}" > proxies.yaml
+	if ! grep -Eq '^[[:space:]]*proxies:[[:space:]]*$' proxies.yaml; then
+		echo "[FAILED] PROXY_MIHOMO_CONFIG must contain a top-level proxies: list"
+		exit 1
+	fi
+	cat proxies.yaml >> config.yaml
+	cat >> config.yaml <<EOF
+
+proxy-groups:
+  - name: CHECKIN
+    type: url-test
+    url: "${PROXY_TEST_URL}"
+    interval: 300
+    tolerance: 150
+    lazy: false
+    use: []
+EOF
+elif [[ -n "${PROXY_SUBSCRIPTION_URL:-}" ]]; then
+	cat >> config.yaml <<EOF
 
 proxy-providers:
   subscription:
@@ -68,6 +90,10 @@ proxy-groups:
 rules:
   - MATCH,CHECKIN
 EOF
+else
+	echo "[FAILED] No mihomo source configured"
+	exit 1
+fi
 
 echo "[INFO] Starting mihomo on 127.0.0.1:${PROXY_PORT}..."
 nohup "${MIHOMO_BIN}" -d "${PROXY_DIR}" -f config.yaml > mihomo.log 2>&1 &

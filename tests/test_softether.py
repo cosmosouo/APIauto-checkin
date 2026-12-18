@@ -116,12 +116,14 @@ def test_cleanup_process_identity_handles_spaces_parentheses_and_zombies(monkeyp
 		(
 			{
 				'SOFTETHER_VPN_CONFIG': 'sensitive-profile',
+				'PROXY_MIHOMO_CONFIG': 'proxies: []',
 				'PROXY_SUBSCRIPTION_URL': 'subscription',
 				'PROXY_SHARE_LINKS': 'link',
 				'CHECKIN_PROXY_URL': 'http://existing',
 			},
 			'softether',
 		),
+		({'PROXY_MIHOMO_CONFIG': 'proxies: []', 'PROXY_SUBSCRIPTION_URL': 'subscription'}, 'mihomo'),
 		({'PROXY_SUBSCRIPTION_URL': 'subscription', 'PROXY_SHARE_LINKS': 'link'}, 'mihomo'),
 		({'PROXY_SHARE_LINKS': 'link'}, 'singbox'),
 		({'CHECKIN_PROXY_URL': 'http://existing'}, 'existing'),
@@ -136,7 +138,14 @@ def test_backend_priority_runs_only_selected_backend(tmp_path, configured, expec
 	env = {
 		key: value
 		for key, value in os.environ.items()
-		if key not in {'SOFTETHER_VPN_CONFIG', 'PROXY_SUBSCRIPTION_URL', 'PROXY_SHARE_LINKS', 'CHECKIN_PROXY_URL'}
+		if key
+		not in {
+			'SOFTETHER_VPN_CONFIG',
+			'PROXY_MIHOMO_CONFIG',
+			'PROXY_SUBSCRIPTION_URL',
+			'PROXY_SHARE_LINKS',
+			'CHECKIN_PROXY_URL',
+		}
 	}
 	result = subprocess.run(
 		['bash', str(tmp_path / source.name)], env=dict(env, **configured), capture_output=True, text=True
@@ -149,6 +158,15 @@ def test_backend_priority_runs_only_selected_backend(tmp_path, configured, expec
 	else:
 		assert result.returncode == 0
 		assert ('existing CHECKIN_PROXY_URL' if expected == 'existing' else 'direct connections') in result.stdout
+
+
+def test_mihomo_static_config_is_embedded_without_subscription_url():
+	script = Path(__file__).resolve().parents[1] / 'scripts' / 'setup_mihomo_proxy.sh'
+	source = script.read_text(encoding='utf-8')
+	assert 'PROXY_MIHOMO_CONFIG' in source
+	assert 'printf \'%s\\n\' "${PROXY_MIHOMO_CONFIG}" > proxies.yaml' in source
+	assert "grep -Eq '^[[:space:]]*proxies:[[:space:]]*$' proxies.yaml" in source
+	assert 'cat proxies.yaml >> config.yaml' in source
 
 
 @pytest.mark.skipif(os.name == 'nt' or not shutil.which('bash'), reason='requires POSIX bash')
