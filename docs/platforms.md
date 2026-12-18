@@ -10,6 +10,7 @@
 | `agentrouter` | `https://ps.air-outer.com` | 否 | 原有账号密码流程登录、退出、重登并核对账号；令牌或 session 读取已认证账号资料 |
 | `agentrouter-org` | `https://agentrouter.org` | 是 | 通过代理访问站点并读取账号资料 / 执行登录签到（支持令牌、session 或账号密码）；未配置代理时跳过并报错 |
 | `hajiminbld` | `https://api.hajiminbld.xyz` | 否 | 按 New API v1 协议查询 `/api/user/checkin` 状态并在未签到时提交一次；站点未启用签到时记录为跳过，不计为失败 |
+| `openastra` | `https://www.openastra.cloud` | 否 | 按 New API v1 协议查询 `/api/user/checkin` 状态并在未签到时提交一次；必须使用 `www` 域名 |
 
 其他自定义站点可通过 `PROVIDERS` Secret 定义。
 
@@ -22,6 +23,7 @@
 | `AGENTROUTER_ORG_ACCOUNTS` | `agentrouter-org` | `[{"name":"AgentRouter Org","token":"面板令牌"}]` |
 | `ANYROUTER_TOP_ACCOUNTS` | `anyrouter` | `[{"name":"AnyRouter","token":"面板令牌"}]` |
 | `HAJIMINBLD_ACCOUNTS` | `hajiminbld` | `[{"name":"Star API","token":"面板令牌"}]` |
+| `OPENASTRA_ACCOUNTS` | `openastra` | `[{"name":"OpenAstra","token":"面板令牌"}]` |
 | `AGENTROUTER_ACCOUNTS` | `agentrouter` | `[{"name":"AgentRouter","username":"登录名","password":"密码"}]` |
 | `ANYROUTER_ACCOUNTS` | `anyrouter`（可自定义 `provider`） | 见下方综合示例 |
 
@@ -32,7 +34,8 @@
   {"provider":"anyrouter","name":"AnyRouter 主号 PAT","token":"该站点的面板个人访问令牌"},
   {"provider":"anyrouter","name":"AnyRouter 刷新会话","cookies":{"new_api_refresh":"sid.secret"}},
   {"provider":"agentrouter-org","name":"AgentRouter Org","token":"该站点的面板个人访问令牌"},
-  {"provider":"hajiminbld","name":"Star API","token":"该站点的面板个人访问令牌"}
+  {"provider":"hajiminbld","name":"Star API","token":"该站点的面板个人访问令牌"},
+  {"provider":"openastra","name":"OpenAstra","token":"该站点的面板个人访问令牌"}
 ]
 ```
 
@@ -42,7 +45,7 @@
 3. **旧版会话 Cookie**：填写 `session` 或 `cookies: {"session":"…"}`，按站点要求填写 `api_user`。
 4. **账号密码 API 登录**：填写 `username` 或 `email` 搭配 `password`，兼容 New API v1.0 与旧版登录响应。
 
-专用 Secret（`AGENTROUTER_ORG_ACCOUNTS`、`ANYROUTER_TOP_ACCOUNTS`、`HAJIMINBLD_ACCOUNTS`、`AGENTROUTER_ACCOUNTS`）仅接受对应内置 `provider`；`ANYROUTER_ACCOUNTS` 可混合多个站点并自动去重。
+专用 Secret（`AGENTROUTER_ORG_ACCOUNTS`、`ANYROUTER_TOP_ACCOUNTS`、`HAJIMINBLD_ACCOUNTS`、`OPENASTRA_ACCOUNTS`、`AGENTROUTER_ACCOUNTS`）仅接受对应内置 `provider`；`ANYROUTER_ACCOUNTS` 可混合多个站点并自动去重。
 
 ## 自定义站点 Secret（`PROVIDERS`）
 

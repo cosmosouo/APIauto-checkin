@@ -25,6 +25,7 @@ SITES = (
 	('agentrouter-direct', 'https://ps.air-outer.com', '/api/status'),
 	('anyrouter', 'https://anyrouter.top', '/api/status'),
 	('hajiminbld', 'https://api.hajiminbld.xyz', '/api/status'),
+	('openastra', 'https://www.openastra.cloud', '/api/status'),
 	('xingchi', 'https://xingchiapi.com', '/'),
 )
 

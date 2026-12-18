@@ -40,18 +40,21 @@ BUILTINS: dict[str, dict[str, Any]] = {
 		'use_proxy': True,
 	},
 	'hajiminbld': {'domain': 'https://api.hajiminbld.xyz', 'kind': 'newapi', 'login_path': '/login'},
+	'openastra': {'domain': 'https://www.openastra.cloud', 'kind': 'newapi', 'login_path': '/login'},
 }
 DEDICATED_ACCOUNT_ENV: dict[str, str] = {
 	'AGENTROUTER_ACCOUNTS': 'agentrouter',
 	'AGENTROUTER_ORG_ACCOUNTS': 'agentrouter-org',
 	'ANYROUTER_TOP_ACCOUNTS': 'anyrouter',
 	'HAJIMINBLD_ACCOUNTS': 'hajiminbld',
+	'OPENASTRA_ACCOUNTS': 'openastra',
 }
 ACCOUNT_ENV_ORDER: tuple[tuple[str, str], ...] = (
 	('AGENTROUTER_ACCOUNTS', 'agentrouter'),
 	('AGENTROUTER_ORG_ACCOUNTS', 'agentrouter-org'),
 	('ANYROUTER_TOP_ACCOUNTS', 'anyrouter'),
 	('HAJIMINBLD_ACCOUNTS', 'hajiminbld'),
+	('OPENASTRA_ACCOUNTS', 'openastra'),
 	('ANYROUTER_ACCOUNTS', 'anyrouter'),
 )
 
@@ -532,7 +535,7 @@ def main(argv=None):
 	if not lines:
 		message = (
 			'未配置账号，请设置 ANYROUTER_ACCOUNTS、AGENTROUTER_ACCOUNTS、AGENTROUTER_ORG_ACCOUNTS、'
-			'ANYROUTER_TOP_ACCOUNTS 或 HAJIMINBLD_ACCOUNTS。'
+			'ANYROUTER_TOP_ACCOUNTS、HAJIMINBLD_ACCOUNTS 或 OPENASTRA_ACCOUNTS。'
 		)
 		print(message)
 		details.append(

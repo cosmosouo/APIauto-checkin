@@ -14,6 +14,7 @@ def isolated(monkeypatch, tmp_path):
 		'AGENTROUTER_ORG_ACCOUNTS',
 		'ANYROUTER_TOP_ACCOUNTS',
 		'HAJIMINBLD_ACCOUNTS',
+		'OPENASTRA_ACCOUNTS',
 		'PROVIDERS',
 		'AGENTROUTER_SCHEDULE_ENABLED',
 		'CHECKIN_PROXY_URL',
@@ -671,12 +672,41 @@ def test_builtin_hajiminbld_provider_configuration():
 	assert provider.bypass_method is None
 
 
+def test_builtin_openastra_provider_configuration():
+	provider = app.provider_for('openastra', {})
+	assert provider.domain == 'https://www.openastra.cloud'
+	assert provider.kind == 'newapi'
+	assert provider.signin == '/api/user/checkin'
+	assert provider.profile == '/api/user/self'
+	assert provider.use_proxy is False
+	assert provider.bypass_method is None
+
+
+def test_openastra_account_secret_checks_in(monkeypatch):
+	monkeypatch.setenv('OPENASTRA_ACCOUNTS', json.dumps([{'name': 'OpenAstra', 'token': 'pat'}]))
+	calls = []
+
+	def handle(request):
+		calls.append((request.url.host, request.method, request.url.path, request.headers.get('authorization')))
+		if request.method == 'GET':
+			return status(False)
+		return ok({'checkin_date': '2026-12-18', 'quota_awarded': 1000})
+
+	lines, failed = app.run_accounts(transport=httpx.MockTransport(handle))
+	assert not failed and lines[0].startswith('[完成]') and '1000' in lines[0]
+	assert calls == [
+		('www.openastra.cloud', 'GET', '/api/user/checkin', 'Bearer pat'),
+		('www.openastra.cloud', 'POST', '/api/user/checkin', 'Bearer pat'),
+	]
+
+
 @pytest.mark.parametrize(
 	('env_key', 'domain', 'auth'),
 	[
 		('AGENTROUTER_ORG_ACCOUNTS', 'agentrouter.org', {'token': 't1'}),
 		('ANYROUTER_TOP_ACCOUNTS', 'anyrouter.top', {'token': 't2'}),
 		('HAJIMINBLD_ACCOUNTS', 'api.hajiminbld.xyz', {'token': 't3'}),
+		('OPENASTRA_ACCOUNTS', 'www.openastra.cloud', {'token': 't4'}),
 	],
 )
 def test_dedicated_site_account_secrets(monkeypatch, env_key, domain, auth):
@@ -696,7 +726,10 @@ def test_dedicated_site_account_secrets(monkeypatch, env_key, domain, auth):
 	assert all(call[2] == f'Bearer {auth["token"]}' for call in calls)
 
 
-@pytest.mark.parametrize('env_key', ['AGENTROUTER_ORG_ACCOUNTS', 'ANYROUTER_TOP_ACCOUNTS', 'HAJIMINBLD_ACCOUNTS'])
+@pytest.mark.parametrize(
+	'env_key',
+	['AGENTROUTER_ORG_ACCOUNTS', 'ANYROUTER_TOP_ACCOUNTS', 'HAJIMINBLD_ACCOUNTS', 'OPENASTRA_ACCOUNTS'],
+)
 def test_dedicated_site_secrets_reject_wrong_provider(monkeypatch, env_key):
 	monkeypatch.setenv(env_key, json.dumps([{'provider': 'agentrouter', 'token': 'secret-token'}]))
 	lines, failed = app.run_accounts(transport=httpx.MockTransport(lambda req: pytest.fail('unexpected request')))
