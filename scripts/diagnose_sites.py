@@ -26,6 +26,7 @@ SITES = (
 	('anyrouter', 'https://anyrouter.top', '/api/status'),
 	('hajiminbld', 'https://api.hajiminbld.xyz', '/api/status'),
 	('openastra', 'https://www.openastra.cloud', '/api/status'),
+	('arcabox', 'https://arcabox.org', '/api/v1/settings/public'),
 	('xingchi', 'https://xingchiapi.com', '/'),
 )
 
@@ -64,7 +65,15 @@ def _diagnose_public() -> None:
 						data = payload['data']
 						keys = {
 							key: data[key]
-							for key in ('system_name', 'version', 'checkin_enabled', 'quota_per_unit')
+							for key in (
+								'system_name',
+								'version',
+								'checkin_enabled',
+								'quota_per_unit',
+								'turnstile_enabled',
+								'totp_enabled',
+								'registration_enabled',
+							)
 							if key in data
 						}
 						if keys:

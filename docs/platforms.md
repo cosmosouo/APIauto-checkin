@@ -11,8 +11,11 @@
 | `agentrouter-org` | `https://agentrouter.org` | 是 | 通过代理访问站点并读取账号资料 / 执行登录签到（支持令牌、session 或账号密码）；未配置代理时跳过并报错 |
 | `hajiminbld` | `https://api.hajiminbld.xyz` | 否 | 按 New API v1 协议查询 `/api/user/checkin` 状态并在未签到时提交一次；站点未启用签到时记录为跳过，不计为失败 |
 | `openastra` | `https://www.openastra.cloud` | 否 | 按 New API v1 协议查询 `/api/user/checkin` 状态并在未签到时提交一次；必须使用 `www` 域名 |
+| `arcabox` | `https://arcabox.org` | 否 | 按 Sub2API 协议使用邮箱+密码或访问令牌登录，查询 `/api/v1/user/checkin?timezone=Asia%2FShanghai` 状态并在未签到时提交一次；功能未开启或未满足邀请/充值资格时记录为跳过；必须使用裸域名 `arcabox.org` |
 
 其他自定义站点可通过 `PROVIDERS` Secret 定义。
+
+> 方舟Ai 当前直连可用，但站点启用了风控且位于 Cloudflare 后；若 GitHub Actions 登录被风控，可在 `PROVIDERS` 中设置 `{"arcabox":{"use_proxy":true}}` 并配置代理 Secrets。
 
 ## 账号 Secret 配置
 
@@ -24,6 +27,7 @@
 | `ANYROUTER_TOP_ACCOUNTS` | `anyrouter` | `[{"name":"AnyRouter","token":"面板令牌"}]` |
 | `HAJIMINBLD_ACCOUNTS` | `hajiminbld` | `[{"name":"Star API","token":"面板令牌"}]` |
 | `OPENASTRA_ACCOUNTS` | `openastra` | `[{"name":"OpenAstra","token":"面板令牌"}]` |
+| `ARCABOX_ACCOUNTS` | `arcabox` | `[{"name":"方舟Ai","email":"登录邮箱","password":"登录密码"}]` |
 | `AGENTROUTER_ACCOUNTS` | `agentrouter` | `[{"name":"AgentRouter","username":"登录名","password":"密码"}]` |
 | `ANYROUTER_ACCOUNTS` | `anyrouter`（可自定义 `provider`） | 见下方综合示例 |
 
@@ -35,7 +39,8 @@
   {"provider":"anyrouter","name":"AnyRouter 刷新会话","cookies":{"new_api_refresh":"sid.secret"}},
   {"provider":"agentrouter-org","name":"AgentRouter Org","token":"该站点的面板个人访问令牌"},
   {"provider":"hajiminbld","name":"Star API","token":"该站点的面板个人访问令牌"},
-  {"provider":"openastra","name":"OpenAstra","token":"该站点的面板个人访问令牌"}
+  {"provider":"openastra","name":"OpenAstra","token":"该站点的面板个人访问令牌"},
+  {"provider":"arcabox","name":"方舟Ai","email":"登录邮箱","password":"登录密码"}
 ]
 ```
 
@@ -45,7 +50,9 @@
 3. **旧版会话 Cookie**：填写 `session` 或 `cookies: {"session":"…"}`，按站点要求填写 `api_user`。
 4. **账号密码 API 登录**：填写 `username` 或 `email` 搭配 `password`，兼容 New API v1.0 与旧版登录响应。
 
-专用 Secret（`AGENTROUTER_ORG_ACCOUNTS`、`ANYROUTER_TOP_ACCOUNTS`、`HAJIMINBLD_ACCOUNTS`、`OPENASTRA_ACCOUNTS`、`AGENTROUTER_ACCOUNTS`）仅接受对应内置 `provider`；`ANYROUTER_ACCOUNTS` 可混合多个站点并自动去重。
+方舟Ai（`arcabox`）使用 Sub2API 协议，仅支持邮箱+密码登录（`email` 或 `username` + `password`）或直接填写当前有效的访问令牌 `token`/`access_token`，不支持 session/cookie。推荐使用邮箱+密码：访问令牌默认约 24 小时过期，刷新令牌会轮换，脚本每次运行都会重新登录获取新令牌。
+
+专用 Secret（`AGENTROUTER_ORG_ACCOUNTS`、`ANYROUTER_TOP_ACCOUNTS`、`HAJIMINBLD_ACCOUNTS`、`OPENASTRA_ACCOUNTS`、`ARCABOX_ACCOUNTS`、`AGENTROUTER_ACCOUNTS`）仅接受对应内置 `provider`；`ANYROUTER_ACCOUNTS` 可混合多个站点并自动去重。
 
 ## 自定义站点 Secret（`PROVIDERS`）
 
@@ -63,7 +70,7 @@
 }
 ```
 
-- `kind` 可选 `newapi`、`oneapi`、`profile`；`user_info_path`、`login_api_path`、`login_path`、`api_user_key` 可按站点覆写。
+- `kind` 可选 `newapi`、`oneapi`、`profile`、`sub2api`；`user_info_path`、`login_api_path`、`login_path`、`api_user_key` 可按站点覆写。`sub2api` 默认使用 `/api/v1/user/checkin`、`/api/v1/auth/login` 与 `/api/v1/auth/me`。
 - `use_proxy`（默认 `false`，`agentrouter-org` 默认 `true`）：开启后请求与 WAF 浏览器均走 `CHECKIN_PROXY_URL`；未配置代理时跳过并报错，不静默直连。
 - `bypass_method: "waf_cookies"` 与 `waf_cookie_names`：按需启动可选 CloakBrowser 获取 WAF Cookie。内置 `anyrouter` 默认 `["acw_tc","cdn_sec_tc","acw_sc__v2"]`，`agentrouter-org` 默认 `["acw_tc"]`。
 

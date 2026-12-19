@@ -21,9 +21,11 @@ from utils.newapi import (
 )
 from utils.proxy import get_proxy_server
 from utils.report import failure_export_hint, run_url_from_env, write_checkin_report
+from utils.sub2api import Sub2ApiError, execute_sub2api_checkin, login_sub2api
 from utils.waf import BROWSER_ACCEPT_LANGUAGE, BROWSER_USER_AGENT, WafError, fetch_waf_cookies
 
 NEW_PATH = '/api/user/checkin'
+SUB2API_NEW_PATH = '/api/v1/user/checkin'
 AGENTROUTER_ORG_HOST = 'agentrouter.org'
 BUILTIN_WAF_COOKIES: dict[str, tuple[str, ...]] = {
 	'anyrouter': ('acw_tc', 'cdn_sec_tc', 'acw_sc__v2'),
@@ -41,6 +43,7 @@ BUILTINS: dict[str, dict[str, Any]] = {
 	},
 	'hajiminbld': {'domain': 'https://api.hajiminbld.xyz', 'kind': 'newapi', 'login_path': '/login'},
 	'openastra': {'domain': 'https://www.openastra.cloud', 'kind': 'newapi', 'login_path': '/login'},
+	'arcabox': {'domain': 'https://arcabox.org', 'kind': 'sub2api', 'login_path': '/login'},
 }
 DEDICATED_ACCOUNT_ENV: dict[str, str] = {
 	'AGENTROUTER_ACCOUNTS': 'agentrouter',
@@ -48,6 +51,7 @@ DEDICATED_ACCOUNT_ENV: dict[str, str] = {
 	'ANYROUTER_TOP_ACCOUNTS': 'anyrouter',
 	'HAJIMINBLD_ACCOUNTS': 'hajiminbld',
 	'OPENASTRA_ACCOUNTS': 'openastra',
+	'ARCABOX_ACCOUNTS': 'arcabox',
 }
 ACCOUNT_ENV_ORDER: tuple[tuple[str, str], ...] = (
 	('AGENTROUTER_ACCOUNTS', 'agentrouter'),
@@ -55,6 +59,7 @@ ACCOUNT_ENV_ORDER: tuple[tuple[str, str], ...] = (
 	('ANYROUTER_TOP_ACCOUNTS', 'anyrouter'),
 	('HAJIMINBLD_ACCOUNTS', 'hajiminbld'),
 	('OPENASTRA_ACCOUNTS', 'openastra'),
+	('ARCABOX_ACCOUNTS', 'arcabox'),
 	('ANYROUTER_ACCOUNTS', 'anyrouter'),
 )
 
@@ -119,10 +124,22 @@ def provider_for(name, definitions):
 	if name in BUILTINS and domain != BUILTINS[name]['domain']:
 		raise CheckinError(f'{name} 固定使用 {BUILTINS[name]["domain"]}。请移除该域名覆盖并使用对应站点的凭据。')
 	path = cfg.get('sign_in_path', NEW_PATH)
-	kind = cfg.get('kind', 'profile' if path is None else 'newapi' if path == NEW_PATH else 'oneapi')
-	if kind not in ('newapi', 'oneapi', 'profile'):
-		raise CheckinError('kind 可选 newapi、oneapi 或 profile。')
-	path = cfg.get('sign_in_path', {'newapi': NEW_PATH, 'oneapi': '/api/user/sign_in', 'profile': None}[kind])
+	kind = cfg.get(
+		'kind',
+		'profile'
+		if path is None
+		else 'newapi'
+		if path == NEW_PATH
+		else 'sub2api'
+		if path == SUB2API_NEW_PATH
+		else 'oneapi',
+	)
+	if kind not in ('newapi', 'oneapi', 'profile', 'sub2api'):
+		raise CheckinError('kind 可选 newapi、oneapi、profile 或 sub2api。')
+	path = cfg.get(
+		'sign_in_path',
+		{'newapi': NEW_PATH, 'oneapi': '/api/user/sign_in', 'sub2api': SUB2API_NEW_PATH, 'profile': None}[kind],
+	)
 	if (kind == 'profile') != (path is None):
 		raise CheckinError('profile 使用空签到路径，其他模式需要签到路径。')
 	header = cfg.get('api_user_key', 'New-API-User')
@@ -172,13 +189,15 @@ def provider_for(name, definitions):
 			raise CheckinError('bypass_method 为 waf_cookies 时需要配置至少一个有效的 waf_cookie_names。')
 		waf_cookie_names = tuple(cleaned)
 
+	default_profile = '/api/v1/auth/me' if kind == 'sub2api' else '/api/user/self'
+	default_login = '/api/v1/auth/login' if kind == 'sub2api' else '/api/user/login'
 	return Provider(
 		name,
 		domain,
 		kind,
 		endpoint(path) if path is not None else None,
-		endpoint(cfg.get('user_info_path', '/api/user/self')),
-		endpoint(cfg.get('login_api_path', '/api/user/login')),
+		endpoint(cfg.get('user_info_path', default_profile)),
+		endpoint(cfg.get('login_api_path', default_login)),
 		header,
 		scheme,
 		use_proxy=use_proxy,
@@ -315,6 +334,24 @@ def _extract_login_identity(profile: Any) -> tuple[str, str | None]:
 	return actual, access_token
 
 
+def check_sub2api_account(client, site, auth):
+	try:
+		if auth.method == 'password':
+			token = login_sub2api(client, site.domain, auth.username, auth.secret)
+		elif auth.method == 'token':
+			token = auth.secret
+		else:
+			raise CheckinError('Sub2API 站点仅支持邮箱+密码登录或访问令牌，不支持 session/cookie。')
+		result = execute_sub2api_checkin(client, site.domain, token)
+	except Sub2ApiError as error:
+		raise CheckinError(str(error)) from None
+	if result.state == 'skipped':
+		raise CheckinSkipped(result.message)
+	if not result.success:
+		raise CheckinError(result.message)
+	return result.message
+
+
 def check_account(client, site, auth):
 	if site.bypass_method == 'waf_cookies':
 		try:
@@ -327,6 +364,9 @@ def check_account(client, site, auth):
 			raise CheckinError(str(error)) from None
 		for cookie_name, cookie_value in waf_cookies.items():
 			client.cookies.set(cookie_name, cookie_value)
+
+	if site.kind == 'sub2api':
+		return check_sub2api_account(client, site, auth)
 
 	headers: dict[str, str] = {}
 	identifier = auth.api_user
@@ -535,7 +575,7 @@ def main(argv=None):
 	if not lines:
 		message = (
 			'未配置账号，请设置 ANYROUTER_ACCOUNTS、AGENTROUTER_ACCOUNTS、AGENTROUTER_ORG_ACCOUNTS、'
-			'ANYROUTER_TOP_ACCOUNTS、HAJIMINBLD_ACCOUNTS 或 OPENASTRA_ACCOUNTS。'
+			'ANYROUTER_TOP_ACCOUNTS、HAJIMINBLD_ACCOUNTS、OPENASTRA_ACCOUNTS 或 ARCABOX_ACCOUNTS。'
 		)
 		print(message)
 		details.append(

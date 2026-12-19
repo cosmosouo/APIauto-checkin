@@ -15,6 +15,7 @@ def isolated(monkeypatch, tmp_path):
 		'ANYROUTER_TOP_ACCOUNTS',
 		'HAJIMINBLD_ACCOUNTS',
 		'OPENASTRA_ACCOUNTS',
+		'ARCABOX_ACCOUNTS',
 		'PROVIDERS',
 		'AGENTROUTER_SCHEDULE_ENABLED',
 		'CHECKIN_PROXY_URL',
@@ -41,6 +42,10 @@ def config(monkeypatch, accounts, providers=None):
 
 def ok(data):
 	return httpx.Response(200, json={'success': True, 'data': data})
+
+
+def sub2api_ok(data):
+	return httpx.Response(200, json={'code': 0, 'message': 'success', 'data': data})
 
 
 def status(done):
@@ -682,6 +687,28 @@ def test_builtin_openastra_provider_configuration():
 	assert provider.bypass_method is None
 
 
+def test_builtin_arcabox_provider_configuration():
+	provider = app.provider_for('arcabox', {})
+	assert provider.domain == 'https://arcabox.org'
+	assert provider.kind == 'sub2api'
+	assert provider.signin == '/api/v1/user/checkin'
+	assert provider.profile == '/api/v1/auth/me'
+	assert provider.login == '/api/v1/auth/login'
+	assert provider.use_proxy is False
+	assert provider.bypass_method is None
+
+
+def test_custom_sub2api_provider_uses_sub2api_defaults():
+	provider = app.provider_for(
+		'custom-sub2api',
+		{'custom-sub2api': {'domain': 'https://panel.example', 'kind': 'sub2api'}},
+	)
+	assert provider.kind == 'sub2api'
+	assert provider.signin == '/api/v1/user/checkin'
+	assert provider.profile == '/api/v1/auth/me'
+	assert provider.login == '/api/v1/auth/login'
+
+
 def test_openastra_account_secret_checks_in(monkeypatch):
 	monkeypatch.setenv('OPENASTRA_ACCOUNTS', json.dumps([{'name': 'OpenAstra', 'token': 'pat'}]))
 	calls = []
@@ -700,6 +727,172 @@ def test_openastra_account_secret_checks_in(monkeypatch):
 	]
 
 
+def test_arcabox_password_login_checks_in(monkeypatch):
+	monkeypatch.setenv(
+		'ARCABOX_ACCOUNTS',
+		json.dumps([{'name': '方舟Ai', 'email': 'user@example.com', 'password': 'secret-password'}]),
+	)
+	calls = []
+
+	def handle(request):
+		calls.append((request.url.host, request.method, request.url.path, request.url.params.get('timezone')))
+		assert request.url.host == 'arcabox.org'
+		if request.url.path == '/api/v1/auth/login':
+			assert request.method == 'POST'
+			assert json.loads(request.content) == {'email': 'user@example.com', 'password': 'secret-password'}
+			assert 'authorization' not in request.headers
+			return sub2api_ok({'access_token': 'arc-token', 'token_type': 'Bearer'})
+		assert request.headers['authorization'] == 'Bearer arc-token'
+		assert request.headers['x-user-ui-request'] == '1'
+		if request.method == 'GET':
+			assert request.url.params['timezone'] == 'Asia/Shanghai'
+			return sub2api_ok(
+				{
+					'enabled': True,
+					'checked_in': False,
+					'eligible': True,
+					'date': '2026-12-18',
+					'entries': [],
+				}
+			)
+		assert request.method == 'POST' and json.loads(request.content) == {}
+		return sub2api_ok(
+			{
+				'enabled': True,
+				'checked_in': True,
+				'eligible': True,
+				'date': '2026-12-18',
+				'entries': [{'date': '2026-12-18', 'amount': 1.5}],
+			}
+		)
+
+	lines, failed = app.run_accounts(transport=httpx.MockTransport(handle))
+	assert not failed and len(lines) == 1
+	assert lines[0].startswith('[完成]') and '$1.50' in lines[0]
+	assert 'secret-password' not in lines[0]
+	assert calls == [
+		('arcabox.org', 'POST', '/api/v1/auth/login', None),
+		('arcabox.org', 'GET', '/api/v1/user/checkin', 'Asia/Shanghai'),
+		('arcabox.org', 'POST', '/api/v1/user/checkin', None),
+	]
+
+
+def test_arcabox_token_already_checked_reports_reward(monkeypatch):
+	monkeypatch.setenv('ARCABOX_ACCOUNTS', json.dumps([{'name': '方舟Ai', 'token': 'arc-token'}]))
+	calls = []
+
+	def handle(request):
+		calls.append((request.method, request.url.path))
+		return sub2api_ok(
+			{
+				'enabled': True,
+				'checked_in': True,
+				'eligible': True,
+				'date': '2026-12-18',
+				'entries': [{'date': '2026-12-18', 'amount': 1.5}],
+			}
+		)
+
+	lines, failed = app.run_accounts(transport=httpx.MockTransport(handle))
+	assert not failed and len(lines) == 1
+	assert lines[0].startswith('[完成]') and '今日已签到' in lines[0] and '$1.50' in lines[0]
+	assert calls == [('GET', '/api/v1/user/checkin')]
+
+
+@pytest.mark.parametrize(
+	('status_data', 'expected_parts'),
+	[
+		({'enabled': False}, ('站点未开启余额签到功能',)),
+		(
+			{
+				'enabled': True,
+				'checked_in': False,
+				'eligible': False,
+				'date': '2026-12-18',
+				'entries': [],
+				'invited': 2,
+				'recharge_required': 10,
+				'invitation_enabled': True,
+			},
+			('未满足签到资格', '成功邀请 5 人', '累计充值/兑换满 10', '当前已邀请 2 人'),
+		),
+	],
+)
+def test_arcabox_disabled_or_ineligible_site_is_skipped(monkeypatch, status_data, expected_parts):
+	monkeypatch.setenv('ARCABOX_ACCOUNTS', json.dumps([{'token': 'arc-token'}]))
+	details = []
+	calls = []
+
+	def handle(request):
+		calls.append(request.method)
+		return sub2api_ok(status_data)
+
+	lines, failed = app.run_accounts(transport=httpx.MockTransport(handle), details_out=details)
+	assert not failed and calls == ['GET']
+	assert len(lines) == 1 and lines[0].startswith('[跳过]')
+	assert details[0]['status'] == 'skipped'
+	assert all(part in lines[0] for part in expected_parts)
+	assert 'arc-token' not in str(lines)
+
+
+def test_arcabox_login_failure_does_not_send_checkin_request(monkeypatch):
+	monkeypatch.setenv(
+		'ARCABOX_ACCOUNTS',
+		json.dumps([{'email': 'user@example.com', 'password': 'wrong-password'}]),
+	)
+	calls = []
+
+	def handle(request):
+		calls.append((request.method, request.url.path))
+		return httpx.Response(
+			401,
+			json={'code': 401, 'message': 'invalid email or password', 'reason': 'INVALID_CREDENTIALS'},
+		)
+
+	lines, failed = app.run_accounts(transport=httpx.MockTransport(handle))
+	assert failed and calls == [('POST', '/api/v1/auth/login')]
+	assert lines[0].startswith('[失败]') and '邮箱或密码错误' in lines[0]
+	assert 'wrong-password' not in str(lines)
+
+
+def test_arcabox_login_requires_2fa_is_reported(monkeypatch):
+	monkeypatch.setenv(
+		'ARCABOX_ACCOUNTS',
+		json.dumps([{'email': 'user@example.com', 'password': 'secret-password'}]),
+	)
+
+	def handle(request):
+		return sub2api_ok({'requires_2fa': True})
+
+	lines, failed = app.run_accounts(transport=httpx.MockTransport(handle))
+	assert failed and lines[0].startswith('[失败]') and '两步验证' in lines[0]
+	assert 'secret-password' not in str(lines)
+
+
+def test_arcabox_uncertain_post_rechecks_status(monkeypatch):
+	monkeypatch.setenv('ARCABOX_ACCOUNTS', json.dumps([{'token': 'arc-token'}]))
+	calls = []
+
+	def handle(request):
+		calls.append(request.method)
+		if request.method == 'POST':
+			raise httpx.ReadTimeout('fixture')
+		checked_in = len(calls) == 3
+		return sub2api_ok(
+			{
+				'enabled': True,
+				'checked_in': checked_in,
+				'eligible': True,
+				'date': '2026-12-18',
+				'entries': [{'date': '2026-12-18', 'amount': 1.5}] if checked_in else [],
+			}
+		)
+
+	lines, failed = app.run_accounts(transport=httpx.MockTransport(handle))
+	assert not failed and calls == ['GET', 'POST', 'GET']
+	assert lines[0].startswith('[完成]') and '签到已确认' in lines[0] and '$1.50' in lines[0]
+
+
 @pytest.mark.parametrize(
 	('env_key', 'domain', 'auth'),
 	[
@@ -707,6 +900,7 @@ def test_openastra_account_secret_checks_in(monkeypatch):
 		('ANYROUTER_TOP_ACCOUNTS', 'anyrouter.top', {'token': 't2'}),
 		('HAJIMINBLD_ACCOUNTS', 'api.hajiminbld.xyz', {'token': 't3'}),
 		('OPENASTRA_ACCOUNTS', 'www.openastra.cloud', {'token': 't4'}),
+		('ARCABOX_ACCOUNTS', 'arcabox.org', {'token': 't5'}),
 	],
 )
 def test_dedicated_site_account_secrets(monkeypatch, env_key, domain, auth):
@@ -718,6 +912,16 @@ def test_dedicated_site_account_secrets(monkeypatch, env_key, domain, auth):
 		calls.append((request.url.host, request.url.path, request.headers.get('authorization')))
 		if request.url.host == 'agentrouter.org':
 			return ok({'id': 7})
+		if request.url.host == 'arcabox.org':
+			return sub2api_ok(
+				{
+					'enabled': True,
+					'checked_in': True,
+					'eligible': True,
+					'date': '2026-12-18',
+					'entries': [],
+				}
+			)
 		return status(True)
 
 	lines, failed = app.run_accounts(transport=httpx.MockTransport(handle))
@@ -728,7 +932,13 @@ def test_dedicated_site_account_secrets(monkeypatch, env_key, domain, auth):
 
 @pytest.mark.parametrize(
 	'env_key',
-	['AGENTROUTER_ORG_ACCOUNTS', 'ANYROUTER_TOP_ACCOUNTS', 'HAJIMINBLD_ACCOUNTS', 'OPENASTRA_ACCOUNTS'],
+	[
+		'AGENTROUTER_ORG_ACCOUNTS',
+		'ANYROUTER_TOP_ACCOUNTS',
+		'HAJIMINBLD_ACCOUNTS',
+		'OPENASTRA_ACCOUNTS',
+		'ARCABOX_ACCOUNTS',
+	],
 )
 def test_dedicated_site_secrets_reject_wrong_provider(monkeypatch, env_key):
 	monkeypatch.setenv(env_key, json.dumps([{'provider': 'agentrouter', 'token': 'secret-token'}]))
